@@ -160,7 +160,8 @@ class Item {
     }
 
     getTooltipHTML() {
-        let html = `<div class='tooltip-header ${this.rarity}'>${this.name}</div><div class='tooltip-body'>`;
+        const art = this.rarity === 'unique' ? `<img class="unique-art" src="${Art.itemSprite(this)}" alt="">` : '';
+        let html = `<div class="tooltip-header ${this.rarity}">${art}${this.name}</div><div class="tooltip-body">`;
         if (this.rarity === 'unique') {
             if (this.name === "골아일체") {
                 html += `<div class='affix-line unique'>고유 효과:<br>소환수 데미지가 플레이어 데미지를 따름<br></div>`;
@@ -576,7 +577,7 @@ class Game {
             this.drop(item);
             this.sandbagHp=0;
             this.open(this.sparring?'스파링 승리!':'악마 센드백 처치!',`<p>전투 시간 ${time}초 · 피해 ${number(damage)}</p>
-                <p>전리품에 <em>${item.name}</em> 추가! ${reward?'+'+number(reward)+' G':''}</p>
+                <p>${item.rarity==='unique'?`<img class="unique-art" src="${Art.itemSprite(item)}" alt="">`:''}전리품에 <em>${item.name}</em> 추가! ${reward?'+'+number(reward)+' G':''}</p>
                 <button id="again" class="red">재도전</button><button id="back">훈련으로 돌아가기</button>`);
             $('modal').addEventListener('close',()=>{
                 this.running=true;
@@ -611,7 +612,7 @@ class Game {
             if(['epic','rare'].includes(item.rarity)) sound.play('spark',.32,1.08,350);
             if(['legendary','unique'].includes(item.rarity)) {
                 sound.play('spark',.62,.88,200);
-                this.toast(ranks[item.rarity]+' 전리품 · '+item.name);
+                this.toast(ranks[item.rarity]+' 전리품 · '+item.name,item);
             }
         }
         if(this.auto && this.sandbagLevel<1000000) this.setLevel(this.sandbagLevel===999?1001:this.sandbagLevel+1);
@@ -746,9 +747,9 @@ class Game {
         tile.classList.add('item',item.rarity);
         tile.ariaLabel=item.name+' Lv.'+item.level;
         const img=new Image();
-        img.src=Art.sprites[item.type];
+        img.src=Art.itemSprite(item);
         img.alt='';
-        if(item.rarity==='unique') img.style.filter='hue-rotate(250deg) drop-shadow(0 0 5px #ff87bf)';
+
         const lvl=document.createElement('span');
         lvl.textContent=brief(item.level);
         tile.append(img,lvl);
@@ -850,13 +851,18 @@ class Game {
         this.toast('전리품 '+list.length+'개 획득!');
     }
 
-    toast(text) {
-        if($('modal').open) {
-            $('notice').textContent=text;
-            return;
+    toast(text,item) {
+        const target=$('modal').open ? $('notice') : $('toast');
+        target.textContent=text;
+        if(item?.rarity==='unique'){
+            const img=new Image();
+            img.className='unique-art';
+            img.src=Art.itemSprite(item);
+            img.alt='';
+            target.prepend(img);
         }
+        if(target===$('notice')) return;
         clearTimeout(this.toastTimer);
-        $('toast').textContent=text;
         this.toastTimer=setTimeout(()=>$('toast').textContent='',1650);
     }
 
@@ -972,7 +978,8 @@ class Game {
                 sound.play('spark',.38,1.3,200);
                 this.refresh();
                 this.shop();
-                this.toast(train?'강화 성공!':this.inventory.at(-1).name+' 획득!');
+                if(train) this.toast('강화 성공!');
+                else this.toast(this.inventory.at(-1).name+' 획득!',this.inventory.at(-1));
             };
         }
     }
