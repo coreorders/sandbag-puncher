@@ -82,9 +82,10 @@ const Art = (() => {
         return {c,rect,line,box};
     }
 
-    function bag(canvas, boss=false, hit=false, high=false) {
+    function bag(canvas, boss=false, hit=false, high=false, sparring=false) {
         const {rect:r, line:l, box:b} = brush(canvas,64,96);
-        const [dark,mid,red,lit,shine] = boss ? ['#341444','#621980','#9827c0','#cd46ee','#fa8bff'] :
+        const [dark,mid,red,lit,shine] = sparring ? ['#11204a','#183c80','#137db6','#27bdcf','#8bfff4'] :
+            boss ? ['#341444','#621980','#9827c0','#cd46ee','#fa8bff'] :
             high ? ['#55223b','#a44327','#e98021','#ffc53a','#fff183'] :
             ['#711432','#b81836','#ea2538','#ff4944','#ff8b66'];
         for(const x of [9,45]) {
@@ -94,7 +95,7 @@ const Art = (() => {
         b(5,9,54,84,9,dark); b(6,9,50,82,8,mid); b(8,9,43,81,8,red);
         b(10,9,21,80,7,lit); b(22,12,16,77,6,red);
         r(7,20,1,60,shine); r(10,21,3,50,shine); r(13,18,3,19,shine);
-        r(16,21,3,8,'#ffc2a1'); r(13,23,2,8,'w');
+        r(16,21,3,8,sparring?'#cbfcff':'#ffc2a1'); r(13,23,2,8,'w');
         r(10,55,2,9,lit); r(11,40,1,8,lit); r(52,26,2,45,mid);
         r(57,19,1,62,lit); r(56,20,1,22,red);
         r(45,20,4,9,mid);r(48,29,3,42,mid);r(46,63,2,9,mid);
@@ -108,7 +109,7 @@ const Art = (() => {
         belt(10,11); belt(75,13);
         b(24,73,16,16,3,'x');b(25,74,14,14,2,'Y');b(26,75,12,12,2,'k');
         tiles.star.forEach((row,i)=>[...row].forEach((v,j)=>{if(v!=='.')r(27+j,76+i,1,1,v)}));
-        if(boss) {
+        if(boss && !sparring) {
             for(let side of [0,1]) {
                 const horn = (x,y,w,h,v)=>r(side ? 64-x-w : x,y,w,h,v);
                 for(let i=0;i<15;i++) horn(0+Math.floor(i*i/22),4+i,4+Math.floor(i*.6),3,'x');

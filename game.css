@@ -279,3 +279,12 @@ dialog .row{border-bottom:2px solid #413e5b;padding-bottom:12px}
     #right{transform:scaleX(-1)}
     .spark{display:none}
 }
+.duel{display:grid;gap:9px;background:#16152b;border:2px solid #454364;border-radius:6px;padding:12px}
+.duel p{font-size:13px}
+.duel .split{font-size:14px}
+#content .mix{display:grid;grid-template-columns:auto 1fr 44px;color:#c2bfdf;font-size:13px}
+.mix output{text-align:right}
+.mix input{width:100%;min-width:0;accent-color:var(--gold)}
+#content [data-move].blue{height:60px;line-height:1.4}
+#choose:disabled{filter:none;opacity:1}
+@media(max-width:380px){.duel{padding:8px}.duel .split{font-size:12px}#content .mix{font-size:12px}}
