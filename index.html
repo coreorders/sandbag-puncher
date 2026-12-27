@@ -1,236 +1,100 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ko">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>샌드백 키우기</title>
-    <link rel="stylesheet" href="style_v2.css">
-    <link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Do+Hyeon&display=swap" rel="stylesheet">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#15142a">
+    <title>센드백 펀쳐 v2.0</title>
+    <link rel="preload" href="assets/Galmuri11-Bold.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="game.css">
 </head>
-
 <body>
-    <div id="main-wrapper">
-        <!-- Floating Mobile Menu Button (Removed, layout is now permanent) -->
-
-        <!-- TOP SECTION: Game Area -->
-        <button id="btn-patch" style="font-size:1.2rem; padding:5px;">📢</button>
-        <!-- section id="game-area" removed to flatten layout -->
-        <header>
-            <!-- Player Info (Moved to Top) -->
-            <div id="char-info">
+    <header>
+        <div class="wrap top">
+            <h1><img data-art="glove" alt=""><span>센드백 <em>펀쳐</em></span><small>v2.0</small></h1>
+            <div class="player">
                 <span id="char-level">Lv.1</span>
-                <span id="gold-display-top" style="margin-left:10px; color:#ffd700; font-size:0.9rem;">0 G</span>
-                <div id="xp-bar-container">
-                    <div id="xp-bar"></div>
-                </div>
-                <button id="btn-settings"
-                    style="margin-left:auto; background:none; border:none; font-size:1.2rem; cursor:pointer;">⚙️</button>
+                <div class="exp"><div>EXP <span id="xp-text"></span></div><div class="track"><div id="xp-bar"></div></div></div>
             </div>
-
-            <h1>샌드백 키우기</h1> <!-- Title hidden on mobile -->
-
-            <div id="score-board">
-                <div class="stat">
-                    <span class="label">데미지</span>
-                    <span id="score">0</span>
-                </div>
-                <div class="stat">
-                    <span class="label">예상 데미지 (5타)</span>
-                    <span id="dps">0</span>
-                </div>
+            <div id="wallet"><img data-art="coin" alt=""><span id="gold-display-top">0 G</span></div>
+            <button class="gold" id="btn-open-shop"><img data-art="shop" alt="">상점</button>
+            <button class="square" id="sound" aria-label="소리 끄기">
+                <svg viewBox="0 0 24 24"><path d="M2 9h4V7h2V5h2V3h3v18h-3v-2H8v-2H6v-2H2z"/><path class="waves" d="M15 8h2v2h2v4h-2v2h-2zm3-4h2v2h2v3h2v6h-2v3h-2v2h-2v-3h2V7h-2z"/><path class="mute" d="M15 8h3v2h2V8h3v3h-2v2h2v3h-3v-2h-2v2h-3v-3h2v-2h-2z"/></svg>
+            </button>
+            <button class="square" id="btn-info-intro" aria-label="게임 방법">?</button>
+            <button class="square" id="btn-settings" aria-label="설정">
+                <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9 1h6v3l2 1 2-2 3 3-2 3h3v6h-3l2 3-3 3-2-2-2 1v3H9v-3l-2-1-2 2-3-3 2-3H1V9h3L2 6l3-3 2 2 2-1zM9 8v1H8v6h1v1h6v-1h1V9h-1V8z"/></svg>
+            </button>
+        </div>
+    </header>
+    <main id="arena">
+        <canvas id="scene"></canvas>
+        <div id="stars"></div>
+        <div id="sandbag-container" role="button" tabindex="0" aria-label="펀치">
+            <div id="swing">
+                <canvas id="chain"></canvas>
+                <div id="sandbag"><canvas id="normal"></canvas><canvas id="hurt"></canvas></div>
             </div>
-            <!-- Controls -->
-            <div id="sandbag-controls">
-                <button class="lvl-btn" data-change="-100">-100</button>
-                <button class="lvl-btn" data-change="-10">-10</button>
-                <button class="lvl-btn" id="btn-prev-lvl">◀</button>
-                <span id="sandbag-level-display">샌드백 Lv.1</span>
-                <button class="lvl-btn" id="btn-next-lvl">▶</button>
-                <button class="lvl-btn" data-change="10">+10</button>
-                <button class="lvl-btn" data-change="100">+100</button>
-            </div>
-            <button id="btn-boss" class="boss-btn">☠️ 보스 도전 ☠️</button>
-        </header>
-
-        <div id="sandbag-container">
-            <div id="sandbag">
-                <!-- HP Bar Integrated into Sandbag -->
-                <div id="hp-bar-container" class="headband">
-                    <div id="hp-bar"></div>
-                    <span id="hp-text">100/100</span>
-                </div>
-
-                <div class="face">
-                    <div class="eye left">
-                        <div class="pupil"></div>
-                    </div>
-                    <div class="eye right">
-                        <div class="pupil"></div>
-                    </div>
-                    <div class="mouth"></div>
-                    <div class="cheeks"></div>
-                </div>
-            </div>
-            <div id="damage-container"></div>
             <div id="minion-container"></div>
-        </div>
-
-        <!-- BOTTOM SECTION -->
-        <div id="footer-section">
-            <div style="width:95%; text-align:right; margin-top:10px; margin-bottom:2px;">
-                <span style="font-size:0.8rem; color:#aaa; margin-right:5px;">게임 설명</span>
-                <button id="btn-info-intro" class="info-btn-small">i</button>
+            <div id="fists">
+                <div id="left"><canvas></canvas></div>
+                <div id="right"><canvas></canvas></div>
             </div>
-            <!-- DPS Container Removed -->
-
-            <!-- BOTTOM SECTION: 3 Columns -->
-            <section id="bottom-panel">
-                <!-- Col 1: Equipment -->
-                <div class="b-col" id="col-equip">
-                    <h3>장비 <button id="btn-info-equip" class="info-btn-small">i</button></h3>
-                    <div id="equipment-slots">
-                        <!-- Slots generated by JS -->
-                    </div>
-                    <!-- Stats Summary Removed -->
+            <div id="hint"><i></i> 클릭 <span>또는</span> <kbd>SPACE</kbd> 펀치!</div>
+            <div id="bonus"></div>
+            <div id="effects"></div>
+        </div>
+        <div class="wrap hud">
+            <div class="stats">
+                <div class="damage-label"><img data-art="sword" alt="">누적 데미지</div>
+                <strong id="score">0</strong>
+                <div class="preview">예상 데미지 <span>(5타)</span> <b id="dps">80</b></div>
+                <div class="combo"><img data-art="fire" alt=""><span id="combo">0</span> COMBO</div>
+                <div class="track"><div id="fever"></div></div>
+                <div id="fever-label">FEVER <span>0 / 20</span></div>
+            </div>
+            <div class="target">
+                <div class="level">
+                    <button id="btn-prev-lvl" aria-label="이전 레벨">◀</button>
+                    <button id="choose" aria-label="센드백 레벨 선택"><em id="stage"></em> <span id="enemy">센드백</span></button>
+                    <button id="btn-next-lvl" aria-label="다음 레벨">▶</button>
                 </div>
-
-                <!-- Col 2: Inventory -->
-                <div class="b-col" id="col-inv">
-                    <div class="col-header">
-                        <h3>인벤 (<span id="inv-count">0</span>/20)</h3>
-                        <div class="inv-controls">
-                            <button id="btn-info-inv" class="info-btn-small">i</button>
-                            <button id="btn-open-shop">🛒</button>
-                            <div id="trash-can">🗑️</div>
-                            <label class="gold-mode"><input type="checkbox" id="gold-mode-toggle">G</label>
-                        </div>
-                    </div>
-                    <div id="inventory-grid">
-                        <!-- 20 slots generated by JS -->
-                    </div>
+                <div class="health"><div id="hp-bar"></div><img data-art="heart" alt="HP"><span id="hp-text"></span></div>
+            </div>
+            <div class="challenge">
+                <button id="btn-boss" class="red"><img data-art="skull" alt=""><span>보스 도전</span></button>
+                <label class="auto"><input type="checkbox" id="auto"><i></i>자동 진행</label>
+            </div>
+        </div>
+        <div id="toast" role="status"></div>
+    </main>
+    <footer>
+        <div class="wrap dock">
+            <section class="gear">
+                <div class="row"><h2><img data-art="sword" alt="">장착 장비</h2><button class="mini" id="stats">능력치</button></div>
+                <div id="equipment-slots"></div>
+            </section>
+            <section class="inventory">
+                <div class="row"><h2><img data-art="bag" alt="">인벤토리 <small id="inv-count"></small></h2><button class="mini" id="trash-can">판매</button></div>
+                <div id="inventory-grid" class="grid"></div>
+            </section>
+            <section class="loot">
+                <div class="row"><h2><img data-art="chest" alt="">전리품</h2>
+                    <label class="gold-mode"><input id="gold-mode-toggle" type="checkbox">골드 모드</label>
+                    <button class="mini" id="filter" aria-label="전리품 필터"><svg viewBox="0 0 16 16"><path d="M1 2h14v2h-2v2h-2v2H9v5H7v1H6V8H5V6H3V4H1z"/></svg></button>
+                    <button class="mini blue" id="collect">모두 줍기</button>
                 </div>
-
-                <!-- Col 3: Drops -->
-                <div class="b-col" id="col-drops">
-                    <div class="col-header">
-                        <h3>드랍 <button id="btn-info-drops" class="info-btn-small">i</button></h3>
-                        <div id="loot-filter">
-                            <label><input type="checkbox" checked data-filter="magic">M</label>
-                            <label><input type="checkbox" checked data-filter="rare">R</label>
-                            <label><input type="checkbox" checked data-filter="epic">E</label>
-                            <label><input type="checkbox" checked data-filter="legendary">L</label>
-                        </div>
-                    </div>
-                    <div id="ground-items">
-                        <!-- Drops grid -->
-                    </div>
-                </div>
-
+                <div id="ground-items" class="grid"></div>
+            </section>
         </div>
-        </section>
-    </div>
-
-    <!-- Hidden Elements (Shop, Victory, Info) -->
-    <!-- Hidden Elements (Shop, Victory, Info) -->
-    <div id="shop-modal" class="hidden">
-        <div class="shop-content">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                <h3>상점 (가격: <span id="shop-cost">100</span> G)</h3>
-                <button id="btn-close-shop" class="close-btn">×</button>
-            </div>
-            <div style="display:flex; gap:10px; justify-content:center;">
-                <button id="btn-buy-weapon" class="game-btn">무기 구매</button>
-                <button id="btn-buy-ring" class="game-btn">반지 구매</button>
-            </div>
-            <div id="gold-display" style="color:gold; font-weight:bold; text-align:center; margin-top:10px;">0 G
-            </div>
-        </div>
-    </div>
-
-    <!-- Generic Info Modal Structure (Reused for all info popups) -->
-    <div id="generic-modal" class="hidden">
-        <div class="shop-content" style="max-width:400px; text-align:left;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                <h3 id="modal-title">정보</h3>
-                <button id="btn-close-generic" class="close-btn">×</button>
-            </div>
-            <div id="modal-body" style="font-size:0.85rem; line-height:1.5; color:#ddd; white-space:pre-wrap;">
-            </div>
-        </div>
-    </div>
-
-    <div id="settings-modal" class="hidden">
-        <div class="shop-content">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                <h3>설정</h3>
-                <button id="btn-close-settings" class="close-btn">×</button>
-            </div>
-            <div style="text-align:center; display:flex; gap:10px; justify-content:center; flex-direction:column;">
-                <div class="setting-row">
-                    <label>배경음 (BGM)</label>
-                    <input type="checkbox" id="chk-bgm" checked>
-                </div>
-                <div class="setting-row">
-                    <label>효과음 (SFX)</label>
-                    <input type="checkbox" id="chk-sfx" checked>
-                </div>
-                <hr style="border:0; border-top:1px solid #444; margin:10px 0;">
-                <button id="btn-manual-save" class="game-btn full-width" style="margin-bottom:5px;">게임 저장</button>
-                <button id="btn-manual-load" class="game-btn full-width">게임 불러오기</button>
-                <hr style="width:100%; border-color:#444; margin:10px 0;">
-                <button id="btn-info-credits" class="game-btn" style="background:#444; font-size:0.8rem;">제작자
-                    정보</button>
-                <button id="btn-bug-report" class="game-btn"
-                    style="background:#FAE100; color:#3B1E1E; font-weight:bold; font-size:0.8rem; margin-top:5px;">💬
-                    버그제보 오픈톡</button>
-            </div>
-        </div>
-    </div>
-
-    <div id="info-modal" class="hidden">
-        <div class="shop-content">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                <h3>게임 정보</h3>
-                <button id="btn-close-info" class="close-btn">×</button>
-            </div>
-            <div style="text-align:center; line-height:1.6; font-size:0.9rem; color:#ccc;">
-                <p>제작자 : 민대식</p>
-                <p>마지막 업데이트 : 2025년 12월 16일</p>
-                <p>버그 및 유닉아이디어제보 :<br>ddokddogi@gmail.com</p>
-            </div>
-        </div>
-    </div>
-
-    <!-- Patch Notes Modal -->
-    <div id="patch-modal" class="hidden modal">
-        <div class="patch-content" style="position:relative;">
-            <button id="btn-close-patch" class="close-x"
-                style="position:absolute; top:10px; right:15px; background:none; border:none; color:#fff; font-size:1.5rem; cursor:pointer;">&times;</button>
-            <h2 style="margin-top:0;">패치 노트</h2>
-            <pre id="patch-text"
-                style="text-align:left; white-space:pre-wrap; font-family:inherit; color:#eee; max-height:60vh; overflow-y:auto;"></pre>
-        </div>
-    </div>
-
-    <div id="victory-overlay" class="hidden">
-        <div class="victory-content">
-            <h1>승리!</h1>
-            <p>악마 샌드백을 처치했습니다!</p>
-            <div class="stat-box">
-                <div>시간: <span id="victory-time">0s</span></div>
-                <div>총 데미지: <span id="victory-damage">0</span></div>
-            </div>
-            <button class="game-btn" onclick="location.reload()">다시 하기</button>
-            <div style="margin-top:10px;">
-                <button id="btn-continue" class="game-btn" style="background:#444; border-color:#666;">게임
-                    계속하기</button>
-            </div>
-        </div>
-    </div>
-    </section>
-    </div>
-    <script src="script_v3.js"></script>
+    </footer>
+    <dialog id="modal" aria-labelledby="title">
+        <div class="row"><h2 id="title"></h2><button id="close" aria-label="닫기">×</button></div>
+        <div id="content"></div>
+    </dialog>
+    <div id="tip" hidden></div>
+    <script src="art.js?v=2"></script>
+    <script src="arena.js"></script>
+    <script src="script_v3.js?v=2"></script>
 </body>
-
 </html>

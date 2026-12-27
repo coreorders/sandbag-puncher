@@ -1,69 +1,13 @@
-// --- DEBUG LOGGER --- (Added for diagnosis)
-const log = () => { }; // Silence logs
-// window.onerror = function (msg, url, line) { log('<span style="color:red">ERROR: ' + msg + ' @ Line ' + line + '</span>'); };
-// console.log = function (m) { log(m); };
-log('Script v3 Loading...');
-
-// ============================================
-// [PATCH NOTES CONFIGURATION]
-// 이 아래 텍스트를 수정하여 패치 내역 팝업 내용을 변경하세요.
-// ============================================
-const PATCH_NOTES = `
----------------------
-25년 12월 17일 오후 1시
-반지옵션 추가 및 변경
-추가 - 접두 해골궁수 데미지가 내 데미지의 %로 공격
-변경 - 접두 해골궁수소환 1~3마리로 변경
-추가 - 접미 소환수 공격속도증가 %
-
----------------------
-25년 12월 16일 오후 11시15분
-패치노트 버튼이 간혹 중앙에 배치되던 문제 수정.
-패치노트 스크롤 안되는문제 수정
-
----------------------
-25년 12월 16일 오후 11시10분
-
-패치노트 버튼 추가
-버그제보링크 추가
----------------------
-25년 12월 16일 오후 10시30분
-
-🔧 밸런스 & 로직 수정
-
-골아일체 상향 & 버그 수정: 이제 골아일체 착용 시 '소환수 피해 증가'와 '해골 화살 수' 옵션이 정상적으로적용됩니다.
-
-오목거울 반지 버그 수정: '어처구니' 등의 기본 공격력까지 누락 없이 3배로 적용됩니다.
-
-전동드릴 + 악마 샌드백: 드릴로 자동 공격 시 악마의힘이 발동하지 않던 문제를 수정했습니다.
-
-반지 옵션 제거: 효과가 없던 '투사체 개수' 옵션이 더 이상 반지에서 등장하지 않습니다.
-
-🐛 버그 수정
-해골 궁수 에임 교정: 화살이 이상한 각도로 날아가던 것을 수정하여, 이제 샌드백(오른쪽)을 겨냥합니다.
-
-🎨 UI 및 연출 개선
-DPS 표기 변경: 의미가 모호했던 '최근 1분 데미지'를 삭제하고, '예상 데미지 (5타 평균)'을 도입했습니다.
-
-
-----------------------
-
-
-
-.`;
-// ============================================
-
 // --- Audio Context & BGM ---
 const AudioContext = window.AudioContext || window.webkitAudioContext;
 let audioCtx;
-try { audioCtx = new AudioContext(); log('Audio Init OK'); } catch (e) { log('Audio Init Failed: ' + e); }
-log('Defining Game Class...');
+try { audioCtx = new AudioContext(); } catch (e) { }
+
 
 // Mute Globals
 let isBgmMuted = false;
 let isSfxMuted = false;
 
-let bgmOscillators = [];
 let bgmInterval = null;
 let bgmNoteIndex = 0;
 
@@ -81,12 +25,11 @@ const MELODY = [
 ];
 
 const startBGM = () => {
-    if (bgmInterval) return;
+    if (!audioCtx || bgmInterval || isBgmMuted) return;
     if (audioCtx.state === 'suspended') audioCtx.resume();
     // Loop
     bgmInterval = setInterval(() => {
         if (isBgmMuted) return; // Silent but running
-        // ... (Existing BGM Logic)
         const note = MELODY[bgmNoteIndex % MELODY.length];
         bgmNoteIndex++;
         const osc = audioCtx.createOscillator();
@@ -110,8 +53,7 @@ const stopBGM = () => {
 };
 
 const playSound = (type) => {
-    if (isSfxMuted) return;
-    // ... (Existing SFX Logic)
+    if (!audioCtx || isSfxMuted) return;
     if (audioCtx.state === 'suspended') audioCtx.resume();
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
@@ -119,9 +61,19 @@ const playSound = (type) => {
     gain.connect(audioCtx.destination);
 
     if (type === 'hit') {
-        osc.type = 'sine'; // Soft thud
-        osc.frequency.setValueAtTime(100, audioCtx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+        // A short noise transient gives the impact a leather snap.
+        const noise = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * .055), audioCtx.sampleRate);
+        const data = noise.getChannelData(0);
+        for (let i = 0; i < data.length; i++) {
+            data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 3 * .6;
+        }
+        const snap = audioCtx.createBufferSource();
+        snap.buffer = noise;
+        snap.connect(gain);
+        snap.start();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(165 + Math.random()*40, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(42, audioCtx.currentTime + 0.1);
         gain.gain.setValueAtTime(0.2, audioCtx.currentTime); // Lower volume
         gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
         osc.start();
@@ -158,12 +110,6 @@ const playSound = (type) => {
         o.start(); o.stop(audioCtx.currentTime + 0.1);
     }
 };
-
-// ... (Rest of AffixSystem and Item class unchanged, assuming they are before loop starts or not in this replace block) ...
-// NOTE: Since I am replacing the top 60 lines, I need to be careful. 
-// Actually, I will use a separate block for the bottom logic changes.
-// This block handles the Audio overhaul at the top.
-
 
 // --- Affix Data & Configuration (Localization) ---
 const AFFIX_DATA = {
@@ -214,21 +160,6 @@ class AffixSystem {
         item.level = sandbagLevel;
         item.baseDamage = sandbagLevel * 3;
 
-        // Unique Roll
-        const uniqueRoll = Math.random();
-        // Base unique chance 0.2% -> Increased slightly to accommodate more items or keep same?
-        // User asked for "Awl" to have higher drop rate.
-        // Let's say: Normal Unique Chance 0.2%. If hit, pick which unique.
-        // Or: 
-        // 0.1% Bone Unity
-        // 0.1% Hornet
-        // 0.3% Awl (Higher)
-        // 0.1% Drill
-        // 0.05% Absurdity (Rare?) -> User didn't specify rarity, just "Unique".
-
-        // Let's use a flat check for ANY unique first, then weight them.
-        // Total Unique Chance = ~0.6%?
-
         if (type === 'weapon') {
             if (Math.random() < 0.006) { // 0.6% Chance
                 const roll = Math.random();
@@ -260,7 +191,6 @@ class AffixSystem {
                     item.affixes = [{ stat: 'uniqueHornet', value: extraDuration, tier: 0 }];
                 }
 
-                // item.generateName(); // FIX: Do not overwrite unique name
                 return item;
             }
         } else if (type === 'ring') {
@@ -270,7 +200,6 @@ class AffixSystem {
                     item.name = "해골폭풍"; // Skeleton Storm
                     item.rarity = "unique";
                     item.icon = "🌪️";
-                    // No base damage valid for ring usually? But let's assume standard stats + unique effect
                     const spd = getRandomInt(30, 80);
                     item.affixes = [{ stat: 'uniqueSkelStorm', value: spd, tier: 0 }];
                 } else {
@@ -280,7 +209,6 @@ class AffixSystem {
                     item.baseDamage = 50000;
                     item.affixes = []; // Just raw damage
                 }
-                // item.generateName(); // FIX: Do not overwrite unique name
                 return item;
             }
         }
@@ -353,17 +281,17 @@ class Item {
                 let dur = this.affixes[0].value;
                 html += `<div class='affix-line unique'>고유 효과:<br>중독 확률 +100%<br>중독 데미지 +100%<br>중독 지속시간 ${dur > 0 ? '+' : ''}${dur}%</div>`;
             } else if (this.name === "송곳") {
-                html += `<div class='affix-line unique'>고유 효과:<br>10% 확률로 적 전체 체력 1% 피해<br>기본공격력 1</div>`;
+                html += `<div class='affix-line unique'>고유 효과:<br>10% 확률로 적 전체 체력 1% 피해<br></div>`;
             } else if (this.name === "전동드릴") {
                 let hits = this.affixes[0].value;
-                html += `<div class='affix-line unique'>고유 효과:<br>초당 ${hits}회 자동 공격<br>기본공격력 1</div>`;
+                html += `<div class='affix-line unique'>고유 효과:<br>초당 ${hits}회 자동 공격<br></div>`;
             } else if (this.name === "해골폭풍") {
                 let spd = this.affixes[0].value;
                 html += `<div class='affix-line unique'>고유 효과:<br>해골 궁수 데미지 5배<br>해골 궁수 공격속도 +${spd}%</div>`;
             } else if (this.name === "어처구니") {
-                html += `<div class='affix-line unique'>고유 효과:<br>깡 공격력 그 자체<br>기본공격력 +50,000</div>`;
+                html += `<div class='affix-line unique'>고유 효과:<br>기본 공격력 대폭 증가</div>`;
             } else if (this.name === "악마 샌드백") {
-                html += `<div class='affix-line unique'>고유 효과:<br>악마의 힘<br>기본공격력 +666</div>`;
+                html += `<div class='affix-line unique'>고유 효과:<br>1% 확률로 1~1억 피해</div>`;
             } else if (this.name === "오목거울 반지") {
                 html += `<div class='affix-line unique'>고유 효과:<br>반대쪽 반지 효과 3배 증폭</div>`;
             }
@@ -392,1348 +320,776 @@ class Item {
         return html + '</div>';
     }
 }
+const $ = id => document.getElementById(id);
+const slots = {weapon1:'무기 1',weapon2:'무기 2',ring1:'반지 1',ring2:'반지 2'};
+const ranks = {magic:'마법',rare:'희귀',epic:'영웅',legendary:'전설',unique:'고유'};
+const number = n => Math.ceil(n).toLocaleString('ko-KR');
+function brief(n) {
+    if (n < 100000) return number(n);
+    const unit = n >= 1e12 ? 12 : n >= 1e8 ? 8 : 4;
+    return +(n / 10**unit).toFixed(1) + ({4:'만',8:'억',12:'조'})[unit];
+}
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const mobile = matchMedia('(max-width:680px)');
+const capacity = 20;
+const bossLevel = 1000;
+const storage = {auto:'sb_auto_v2', manual:'sb_manual_v2', legacy:'sb_save_v1'};
+const emptyGear = ()=>Object.fromEntries(Object.keys(slots).map(k=>[k,null]));
 
-class Character {
-    constructor() {
-        this.level = 1;
-        this.xp = 0;
-        this.maxXp = 100;
-        this.baseDmg = 1;
-    }
-    gainXp(amount) {
-        this.xp += amount;
-        if (this.xp >= this.maxXp) {
-            this.level++;
-            this.xp -= this.maxXp;
-            this.maxXp = Math.floor(this.maxXp * 1.5);
-            this.baseDmg++;
-            document.getElementById('char-level').textContent = `Lv.${this.level}`;
-        }
-        document.getElementById('xp-bar').style.width = `${(this.xp / this.maxXp) * 100}%`;
-    }
+function starter(type, name, stat, value, rarity='magic') {
+    const item = new Item(type);
+    item.name = name;
+    item.baseDamage = 3;
+    item.rarity = rarity;
+    item.affixes = [{stat,value,tier:4}];
+    if (rarity==='rare') item.affixes.push({stat:'critMulti',value:12,tier:4});
+    return item;
 }
 
 class Game {
     constructor() {
-        log('Game Constructor Start');
-        this.startTime = Date.now();
-        this.char = new Character();
+        this.char = { level:1, xp:0, maxXp:100, baseDmg:1 };
         this.sandbagLevel = 1;
-        this.sandbagMaxHp = 100;
-        this.sandbagHp = 100;
-
-        this.damage = 0;
-        this.drops = [];
-        this.inventory = [];
-        this.equipment = { weapon1: null, weapon2: null, ring1: null, ring2: null };
-        this.skeletons = 0;
-        this.poisonInstances = [];
-        this.deleteMode = false;
-
-        this.gold = 0;
-        this.goldMode = false;
-        this.goldMode = false;
-        this.lastTotalDmg = 10;
-        this.damageHistory = [];
-        this.storageKey = 'sb_save_v1';
-
-        // Drag State
-        this.draggingItemIdx = null;
-
-        // Dom
-        this.sandbag = document.getElementById('sandbag');
-        this.hpBar = document.getElementById('hp-bar');
-        this.hpText = document.getElementById('hp-text');
-        this.groundItemsDiv = document.getElementById('ground-items');
-        this.inventoryGrid = document.getElementById('inventory-grid');
-        this.tooltip = document.querySelector('.tooltip-container') || this.createTooltip();
-
-        this.initDOM();
-        this.init();
-
-        // Loops
-        this.poisonInterval = setInterval(() => this.tickPoison(), 1000);
-        this.skelInterval = setInterval(() => this.skeletonShoot(), 1000);
-        this.skelTimer = 0;
-        this.skelTimer = 0;
-        this.updateUI(); // Ensure DPS/Score are shown immediately
-        this.gameRunning = true;
-    }
-
-    createTooltip() {
-        const d = document.createElement('div');
-        d.className = 'tooltip-container'; d.style.display = 'none';
-        document.body.appendChild(d);
-        return d;
-    }
-
-    initDOM() {
-        log('initDOM Start');
-        document.getElementById('btn-prev-lvl').onclick = () => this.changeSandbagLevel(-1);
-        document.getElementById('btn-next-lvl').onclick = () => this.changeSandbagLevel(1);
-        document.querySelectorAll('.lvl-btn[data-change]').forEach(btn => {
-            btn.onclick = () => this.changeSandbagLevel(parseInt(btn.dataset.change));
-        });
-        document.getElementById('btn-boss').onclick = () => {
-            this.sandbagLevel = 1000;
-            this.changeSandbagLevel(0); // Trigger update
+        this.gold = this.damage = this.training = this.kills = this.best = this.bossWins = 0;
+        this.filters = Object.keys(ranks);
+        this.audio = {music:false, effects:true, muted:false};
+        this.auto = this.goldMode = this.sellMode = false;
+        this.equipment = {
+            weapon1:starter('weapon','수련용 검','incDmg',12),
+            ring1:starter('ring','수련용 반지','poisonChance',6),weapon2:null,ring2:null
         };
-
-        // Shop UI
-        // Shop UI
-        const shopModal = document.getElementById('shop-modal');
-        document.getElementById('btn-open-shop').onclick = () => shopModal.classList.remove('hidden');
-        document.getElementById('btn-close-shop').onclick = () => shopModal.classList.add('hidden');
-
-        // Patch UI
-        const patchModal = document.getElementById('patch-modal');
-        // FIX: Allow Scrolling by stopping propagation to body
-        patchModal.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
-        patchModal.addEventListener('touchmove', e => e.stopPropagation(), { passive: true });
-        document.getElementById('btn-patch').onclick = () => {
-            document.getElementById('patch-text').textContent = PATCH_NOTES;
-            patchModal.classList.remove('hidden');
-        };
-        document.getElementById('btn-close-patch').onclick = () => patchModal.classList.add('hidden');
-
-        // Info UI
-        // Settings UI
-        const settingsModal = document.getElementById('settings-modal');
-        document.getElementById('btn-settings').onclick = () => settingsModal.classList.remove('hidden');
-        document.getElementById('btn-close-settings').onclick = () => settingsModal.classList.add('hidden');
-        document.getElementById('btn-bug-report').onclick = () => window.open('https://open.kakao.com/o/gpLMSS6h', '_blank');
-
-        // Info UI (Credits Only now)
-        const infoModal = document.getElementById('info-modal');
-        if (infoModal) {
-            document.getElementById('btn-info-credits').onclick = () => infoModal.classList.remove('hidden');
-            document.getElementById('btn-close-info').onclick = () => infoModal.classList.add('hidden');
-        }
-
-        // Mobile Panel Toggle Check (Removed logic, just loop)
-        const mobileToggle = document.getElementById('mobile-panel-toggle');
-        const sidePanel = document.getElementById('side-panel');
-        if (mobileToggle && sidePanel) {
-            mobileToggle.onclick = () => {
-                const isActive = sidePanel.classList.toggle('active');
-                mobileToggle.textContent = isActive ? '❌' : '🎒';
-            };
-        }
-
-        document.querySelectorAll('#loot-filter input').forEach(cb => {
-            cb.onchange = () => this.renderDrops();
-        });
-
-        // Trash Can: Toggle Delete Mode AND Drop Target
-        const trash = document.getElementById('trash-can');
-        if (trash) {
-            trash.onclick = () => this.toggleDeleteMode();
-            // Desktop Drop to Delete
-            trash.ondragover = (e) => { e.preventDefault(); trash.classList.add('hover'); };
-            trash.ondragleave = () => trash.classList.remove('hover');
-            trash.ondrop = (e) => {
-                e.preventDefault();
-                trash.classList.remove('hover');
-                try {
-                    const data = JSON.parse(e.dataTransfer.getData('text/plain'));
-                    if (data.source === 'inventory') {
-                        this.inventory.splice(data.index, 1);
-                        this.renderInventory();
-                    }
-                } catch (err) { console.error('Trash Drop Error', err); }
-            };
-        }
-
-        const goldToggle = document.getElementById('gold-mode-toggle');
-        if (goldToggle) goldToggle.onchange = (e) => this.goldMode = e.target.checked;
-
-        document.getElementById('btn-buy-weapon').onclick = () => this.buyItem('weapon');
-        document.getElementById('btn-buy-ring').onclick = () => this.buyItem('ring');
-
-
-
-        // Inventory Grid: Drop Target for Loot AND Unequip
-        const invGrid = document.getElementById('inventory-grid');
-        if (invGrid) {
-            invGrid.ondragover = (e) => e.preventDefault();
-            invGrid.ondrop = (e) => {
-                e.preventDefault();
-                try {
-                    const data = JSON.parse(e.dataTransfer.getData('text/plain'));
-                    if (data.source === 'drop') {
-                        this.lootItem(data.index);
-                    } else if (data.source === 'equip') {
-                        // Unequip Logic
-                        const key = data.key;
-                        const item = this.equipment[key];
-                        if (item && this.inventory.length < 20) {
-                            this.equipment[key] = null;
-                            this.inventory.push(item);
-                            this.renderEquipment();
-                            this.renderInventory();
-                        } else if (this.inventory.length >= 20) {
-                            alert("인벤토리가 꽉 찼습니다.");
-                        }
-                    }
-                } catch (err) { }
-            };
-        }
-
-        // Start BGM on first interaction
-        document.body.addEventListener('click', () => startBGM(), { once: true });
-        document.body.addEventListener('touchstart', () => startBGM(), { once: true });
-
-        // Global User Interaction Handler for Tooltip Close
-        document.body.addEventListener('touchstart', (e) => {
-            if (!e.target.closest('[data-tooltip-html]')) {
-                this.tooltip.style.display = 'none';
-            }
-        }, { passive: true });
-        document.body.addEventListener('click', (e) => {
-            if (!e.target.closest('[data-tooltip-html]')) {
-                this.tooltip.style.display = 'none';
-            }
-        });
-
-        // Hover for Desktop
-        document.addEventListener('mouseover', e => {
-            const t = e.target.closest('[data-tooltip-html]');
-            if (t) {
-                this.showTooltip(t.getAttribute('data-tooltip-html'), e.clientX, e.clientY);
-            }
-        });
-        document.addEventListener('mousemove', e => {
-            if (this.tooltip.style.display === 'block') {
-                const w = this.tooltip.offsetWidth;
-                const screenW = window.innerWidth;
-                let left = e.clientX + 15;
-                if (left + w > screenW) left = screenW - w - 10;
-
-                this.tooltip.style.left = left + 'px';
-                this.tooltip.style.top = (e.clientY + 15) + 'px';
-            }
-        });
-        document.addEventListener('mouseout', e => { if (e.target.closest('[data-tooltip-html]')) this.tooltip.style.display = 'none'; });
-
-        this.initSlots();
-
-        // New Feature Listeners
-        const btnSave = document.getElementById('btn-manual-save');
-        if (btnSave) btnSave.onclick = () => this.saveGame();
-
-        const btnLoad = document.getElementById('btn-manual-load');
-        if (btnLoad) btnLoad.onclick = () => this.loadGame();
-
-        const btnContinue = document.getElementById('btn-continue');
-        if (btnContinue) btnContinue.onclick = () => this.continueGame();
-
-        document.getElementById('btn-info-equip').onclick = (e) => { e.stopPropagation(); this.showDamageInfo(); };
-        document.getElementById('btn-info-inv').onclick = (e) => { e.stopPropagation(); this.showInvInfo(); };
-        document.getElementById('btn-info-drops').onclick = (e) => { e.stopPropagation(); this.showDropInfo(); };
-        document.getElementById('btn-info-intro').onclick = (e) => { e.stopPropagation(); this.showIntroInfo(); };
-        document.getElementById('btn-close-generic').onclick = () => document.getElementById('generic-modal').classList.add('hidden');
-
-        // Punch Listener (Global Background)
-        // Desktop: Click anywhere NOT on interactive elements
-        document.body.addEventListener('mousedown', (e) => {
-            // Ignore if clicking on buttons, inventory, scrollbars (if any), or specific UI panels
-            if (e.target.tagName === 'BUTTON' || e.target.closest('button') || e.target.closest('.interactive') || e.target.closest('.slot')) return;
-            // Also ignore if clicking inside modals (unless we want to close them? no, close btn exists)
-            if (e.target.closest('.shop-content')) return;
-
-            this.punch(e);
-        });
-
-        // Mobile: Touch anywhere
-        document.body.addEventListener('touchstart', (e) => {
-            // Check first touch
-            const t = e.changedTouches[0];
-            if (t.target.tagName === 'BUTTON' || t.target.tagName === 'INPUT' || t.target.tagName === 'LABEL' ||
-                t.target.closest('button') || t.target.closest('label') || t.target.closest('.interactive') ||
-                t.target.closest('.slot') || t.target.closest('.shop-content')) return;
-
-            e.preventDefault(); // Stop zoom/scroll on game area
-            for (let i = 0; i < e.changedTouches.length; i++) {
-                const touch = e.changedTouches[i];
-                this.punch({ clientX: touch.clientX, clientY: touch.clientY });
-            }
-        }, { passive: false });
-    }
-
-    initSlots() {
-        const slotsDiv = document.getElementById('equipment-slots');
-        slotsDiv.innerHTML = '';
-
-        // Explicit Order and Naming
-        const config = [
-            { key: 'weapon1', label: '무기1' },
-            { key: 'weapon2', label: '무기2' },
-            { key: 'ring1', label: '반지1' },
-            { key: 'ring2', label: '반지2' }
+        this.inventory = [
+            starter('weapon','정밀한 검','critChance',8,'rare'),
+            starter('ring','강화의 반지','weaponEffectScale',24),
+            starter('weapon','맹독의 검','poisonDmg',28)
         ];
-
-        config.forEach(cfg => {
-            const div = document.createElement('div');
-            // Extract type for class (weapon or ring)
-            const type = cfg.key.startsWith('weapon') ? 'weapon-slot' : 'ring-slot';
-            div.className = `slot equipment-slot ${type}`;
-            div.setAttribute('data-key', cfg.key);
-            // User requested visual clarity: Silhouettes are primary, labels removed.
-            div.innerHTML = `<div class='slot-content'></div>`;
-
-            // Allow Drop (Equip)
-            div.ondragover = (e) => e.preventDefault();
-            div.ondrop = (e) => {
-                e.preventDefault();
-                try {
-                    const data = JSON.parse(e.dataTransfer.getData('text/plain'));
-                    if (data.source === 'inventory') {
-                        this.equip(this.inventory[data.index], data.index, cfg.key);
-                    } else if (data.source === 'drop') {
-                        // FIX: Allow direct equip from ground
-                        if (this.inventory.length >= 20) return alert("인벤토리가 가득 찼습니다!");
-                        const item = this.drops[data.index];
-                        if (!item) return;
-
-                        // Loot it first
-                        this.drops.splice(data.index, 1);
-                        this.inventory.push(item);
-                        const newIdx = this.inventory.length - 1;
-
-                        // Then Equip
-                        this.equip(item, newIdx, cfg.key);
-                        this.renderDrops();
-                        // renderInventory called by equip usually? 
-                        // equip() calls renderInventory() and updateStats().
-                        // But wait, equip() takes item from inventory.
-                        // I just put it in inventory. So it's safe.
-                    }
-                } catch (err) { }
-            };
-
-            // Touch Drop Simulation Helper
-            div.setAttribute('data-equippable', cfg.key);
-            slotsDiv.appendChild(div);
+        this.drops = [];
+        this.poison = [];
+        this.summonCharge = this.drillCharge = this.poisonCharge = 0;
+        this.combo = this.heat = this.feverEnd = this.lastHit = 0;
+        this.running = true;
+        this.initArt();
+        this.initControls();
+        if (!this.restore(storage.auto) && !this.restore(storage.manual) && !this.restore(storage.legacy)) {
+            this.setLevel(1);
+            this.refresh();
+        }
+        this.applyAudio();
+        setInterval(()=>this.tick(),50);
+        addEventListener('pagehide',()=>this.save(storage.auto));
+        document.addEventListener('visibilitychange',()=>{
+            if(document.hidden) {
+                this.save(storage.auto);
+                stopBGM();
+            } else if(this.interacted) startBGM();
         });
     }
 
-    lootItem(dropIdx) {
-        if (this.inventory.length >= 20) return alert("인벤토리가 가득 찼습니다!");
-        const item = this.drops[dropIdx];
-        if (!item) return;
-        this.drops.splice(dropIdx, 1);
-        this.inventory.push(item);
-        this.renderDrops();
-        this.renderInventory();
+    initArt() {
+        document.querySelectorAll('[data-art]').forEach(el=>el.src = Art.sprites[el.dataset.art]);
+        const icon = document.createElement('link');
+        icon.rel='icon'; icon.href=Art.sprites.glove; document.head.append(icon);
+        for(const glove of document.querySelectorAll('#fists canvas')) Art.glove(glove);
+        drawChains($('chain'));
+        new ResizeObserver(()=>drawArena($('scene'))).observe($('arena'));
+        const hint=$('hint'), desktopHint=hint.innerHTML;
+        const help=()=>hint.innerHTML=mobile.matches?'화면을 탭해서 펀치!':desktopHint;
+        help(); mobile.addEventListener('change',help);
     }
 
-    init() {
-        // HIT AREA: Sandbag Container (Whole Area)
-        const hitArea = document.getElementById('sandbag-container');
-        if (hitArea) {
-            hitArea.addEventListener('mousedown', (e) => {
-                // Ignore clicks on buttons/modals if they bubble up (though buttons usually stopProp)
-                if (e.target.closest('button') || e.target.closest('.slot') || e.target.closest('.modal')) return;
-                this.punch(e);
-            });
-            hitArea.addEventListener('touchstart', (e) => {
-                if (e.target.closest('button') || e.target.closest('.slot') || e.target.closest('.modal')) return;
-                e.preventDefault();
-                for (let i = 0; i < e.changedTouches.length; i++) {
-                    this.punch(e.changedTouches[i]);
-                }
-            }, { passive: false });
-        }
-
-        this.updateSandbagUI();
-        this.updateShopUI();
-        this.checkIntro();
-
-        // Audio Settings Init
-        const chkBgm = document.getElementById('chk-bgm');
-        const chkSfx = document.getElementById('chk-sfx');
-        if (chkBgm) {
-            chkBgm.onchange = (e) => { isBgmMuted = !e.target.checked; };
-            isBgmMuted = !chkBgm.checked;
-        }
-        if (chkSfx) {
-            chkSfx.onchange = (e) => { isSfxMuted = !e.target.checked; };
-            isSfxMuted = !chkSfx.checked;
-        }
-    }
-
-    toggleDeleteMode() {
-        this.deleteMode = !this.deleteMode;
-        const trash = document.getElementById('trash-can');
-        if (this.deleteMode) { trash.classList.add('active'); this.inventoryGrid.classList.add('delete-mode'); }
-        else { trash.classList.remove('active'); this.inventoryGrid.classList.remove('delete-mode'); }
-    }
-
-    changeSandbagLevel(delta) {
-        if (!this.gameRunning) return;
-        let newLvl = this.sandbagLevel + delta;
-        if (newLvl < 1) newLvl = 1;
-        if (newLvl !== this.sandbagLevel || delta === 0) {
-            this.sandbagLevel = newLvl;
-            this.sandbagMaxHp = this.sandbagLevel * 100;
-            // Arithmetic Progression > 3000
-            // Logic: Level 3000 = 300,000 HP.
-            // After 3000, HP increases by (Level-3000) * 10 + 100 per level?
-            // User request: "Sandbag Level > 3000 : HP increases by arithmetic sequence"
-            // Interpreted as: The *difference* grows.
-            if (this.sandbagLevel > 3000) {
-                const deltaLvl = this.sandbagLevel - 3000;
-                // Base HP at 3000 = 300000
-                // Sum of arithmetic seq 1..deltaLvl with d=100?
-                // Let's make it simple but quadratic:
-                // Extra HP = deltaLvl * 100 * (deltaLvl/2 ?) -> No, that's complex.
-                // Simple Arithmetic Progression of MaxHP? No, that's what it is now.
-                // Let's assume user wants: Diff = 100 + (n * 10).
-                // HP = 300000 + (100 * delta) + (10 * delta * (delta+1) / 2)
-                const extra = 10 * deltaLvl * (deltaLvl + 1) / 2;
-                this.sandbagMaxHp = 300000 + (deltaLvl * 100) + extra;
-            }
-
-            // Boss HP x1000 (Applied on top if Boss Logic used, but Boss is fixed 1000?)
-            // User logic: Boss is at Level 1000 (Specific Mode).
-            if (this.sandbagLevel === 1000) this.sandbagMaxHp = 1000 * 100 * 1000;
-
-            this.sandbagHp = this.sandbagMaxHp;
-            this.updateSandbagUI();
-            this.updateShopUI();
-        }
-    }
-
-    updateSandbagUI() {
-        document.getElementById('sandbag-level-display').textContent = `샌드백 Lv.${this.sandbagLevel}`;
-        this.updateHpBar();
-        if (this.sandbagLevel === 1000) this.sandbag.classList.add('devil');
-        else if (this.sandbagLevel >= 3000) {
-            this.sandbag.classList.add('sandbag-high-level');
-            this.sandbag.classList.remove('devil');
-        } else {
-            this.sandbag.classList.remove('devil');
-            this.sandbag.classList.remove('sandbag-high-level');
-        }
-    }
-
-    updateShopUI() { document.getElementById('shop-cost').textContent = this.sandbagLevel * 100; }
-    updateHpBar() {
-        const pct = Math.max(0, (this.sandbagHp / this.sandbagMaxHp) * 100);
-        this.hpBar.style.width = `${pct}%`;
-        this.hpText.textContent = `${Math.ceil(this.sandbagHp).toLocaleString()} / ${this.sandbagMaxHp.toLocaleString()}`;
-    }
-    updateGoldUI() {
-        // Update both top display and shop modal display
-        const text = `${this.gold.toLocaleString()} G`;
-        const top = document.getElementById('gold-display-top');
-        const shop = document.getElementById('gold-display'); // In shop modal
-        if (top) top.textContent = text;
-        if (shop) shop.textContent = text;
-    }
-
-    buyItem(type) {
-        const cost = this.sandbagLevel * 100;
-        if (this.gold < cost) return alert("골드가 부족합니다!");
-        if (this.inventory.length >= 20) return alert("인벤토리가 가득 찼습니다!");
-
-        this.gold -= cost;
-        this.updateGoldUI();
-
-        const item = AffixSystem.rollItem(type, this.sandbagLevel);
-        this.inventory.push(item);
-        this.renderInventory();
-    }
-
-    // Tooltip Helper: Constrain to screen
-    showTooltip(html, x, y) {
-        this.tooltip.innerHTML = html;
-        this.tooltip.style.display = 'block';
-
-        // Wait for render to get width
-        requestAnimationFrame(() => {
-            const w = this.tooltip.offsetWidth;
-            const h = this.tooltip.offsetHeight;
-            const screenW = window.innerWidth;
-
-            let left = x + 15;
-            let top = y + 15;
-
-            // Right Collision
-            if (left + w > screenW) {
-                left = screenW - w - 10;
-            }
-
-            // Bottom Collision (Fix: Move above cursor if clipping)
-            const screenH = window.innerHeight;
-            if (top + h > screenH) {
-                top = y - h - 15; // Move above
-            }
-
-            this.tooltip.style.left = left + 'px';
-            this.tooltip.style.top = top + 'px';
+    initControls() {
+        const on = (id,fn)=>$(id).onclick=fn;
+        on('btn-prev-lvl',()=>this.stepLevel(-1));
+        on('btn-next-lvl',()=>this.stepLevel(1));
+        on('choose',()=>this.levelMenu());
+        on('btn-boss',()=>this.bossMenu());
+        on('stats',()=>this.statsMenu());
+        on('btn-open-shop',()=>this.shop());
+        on('btn-info-intro',()=>this.help());
+        on('btn-settings',()=>this.settings());
+        on('filter',()=>this.filterMenu());
+        on('collect',()=>this.collect());
+        on('trash-can',()=>this.sale(!this.sellMode));
+        on('sound',()=>{
+            this.audio.muted=!this.audio.muted;
+            this.applyAudio();
+            if(!this.audio.muted) playSound('coin');
+            this.changed();
         });
-    }
-
-    punch(e) {
-        if (!this.gameRunning) return;
-        // Debounce Manual Hits to prevent double-fire
-        if (e) {
-            const now = Date.now();
-            if (now - (this.lastManualPunchTime || 0) < 50) return;
-            this.lastManualPunchTime = now;
-        }
-
-        // Hide tooltip on punch only if manual click (e exists)
-        if (e && this.tooltip.style.display === 'block') {
-            this.tooltip.style.display = 'none';
-        }
-
-        const stats = this.calculateStats();
-
-        let weaponBase = 0;
-        // FIX: Sum base damage from ALL equipped items (including Absurdity Ring)
-        ['weapon1', 'weapon2', 'ring1', 'ring2'].forEach(k => { if (this.equipment[k]) weaponBase += this.equipment[k].baseDamage; });
-
-        let randBase = Math.floor(Math.random() * 11 + 10);
-        let baseDmg = randBase + this.char.baseDmg + weaponBase + stats.flatDamage;
-
-        let totalDmg = baseDmg * (1 + stats.incDmg / 100);
-
-        const isCrit = Math.random() * 100 < stats.critChance;
-        if (isCrit) totalDmg *= (stats.critMulti / 100);
-
-        this.lastTotalDmg = totalDmg;
-
-        // Awl Effect: 10% chance for 1% Enemy HP
-        if (stats.awl && Math.random() < 0.1) {
-            const proc = Math.ceil(this.sandbagMaxHp * 0.01);
-            totalDmg += proc;
-            this.showDamageNumber(e ? e.clientX : null, e ? e.clientY : null, "📍" + proc, true, '#ff0000');
-        }
-
-        // Demon Sandbag Effect: 1% Chance for 1~100M Damage (Override)
-        if (stats.demonSandbag && Math.random() < 0.01) {
-            const jackpot = getRandomInt(1, 100000000);
-            totalDmg = jackpot; // Override or Add? Usually Jackpot overrides.
-            // But if normal dmg is high, it might be a loss? 
-            // 100M is huge. Normal dmg is low. Assuming Override is benefit.
-            // Let's make it additive to be safe? "Give 1~100m damage".
-            // Since it's a specific effect, let's allow it to Set the damage.
-
-            let jx = e ? e.clientX : null;
-            let jy = e ? e.clientY : null;
-            if (jx === null) {
-                const rect = this.sandbag.getBoundingClientRect();
-                jx = rect.left + rect.width / 2;
-                jy = rect.top + rect.height / 2;
-            }
-            this.showDamageNumber(jx, jy, "👿" + jackpot.toLocaleString(), true, '#ff0000');
-        }
-
-        this.dealDamage(totalDmg, isCrit, e ? e.clientX : null, e ? e.clientY : null);
-
-        if (stats.poisonPercent > 0) {
-            if (Math.random() * 100 < (10 + stats.poisonChance)) {
-                this.applyPoison(totalDmg * (stats.poisonPercent / 100), stats.poisonDurationInfo);
-            }
-        }
-
-        if (e) {
-            this.playPunchAnim();
-            if (stats.projectiles > 0) this.showProjectiles(stats.projectiles, e.clientX, e.clientY);
-            this.spawnSkeletons(stats.skeletonCount);
-        }
-    }
-
-    dealDamage(amount, isCrit = false, x = null, y = null, silent = false) {
-        amount = Math.ceil(amount);
-        this.damage += amount;
-        this.sandbagHp -= amount;
-        this.damageHistory.push({ t: Date.now(), v: amount });
-
-        if (x === null) {
-            const rect = this.sandbag.getBoundingClientRect();
-            x = rect.left + Math.random() * rect.width;
-            y = rect.top + Math.random() * rect.height;
-        }
-        if (!silent) this.showDamageNumber(x, y, amount, isCrit);
-
-        if (this.sandbagHp <= 0) {
-            this.killSandbag();
-        }
-
-        this.updateHpBar();
-        this.updateUI();
-    }
-
-
-    killSandbag() {
-        if (this.sandbagLevel === 1000) { // BOSS KILL
-            if (!this.gameRunning) return; // Prevent double trigger
-            this.gameRunning = false;
-            clearInterval(this.poisonInterval);
-            clearInterval(this.skelInterval);
-            document.getElementById('victory-overlay').classList.remove('hidden');
-            const timeSec = ((Date.now() - this.startTime) / 1000).toFixed(1);
-            document.getElementById('victory-time').textContent = timeSec + '초';
-            document.getElementById('victory-damage').textContent = this.damage.toLocaleString();
-            this.spawnBossDrop(); // Drop Unique after win
-            return;
-        }
-
-        this.char.gainXp(this.sandbagMaxHp);
-        this.sandbagHp = this.sandbagMaxHp;
-        this.sandbag.classList.add('dead');
-        setTimeout(() => this.sandbag.classList.remove('dead'), 500);
-        this.spawnDrop();
-    }
-
-    // --- DoT & Minions ---
-    applyPoison(dps, durationMod = 0) {
-        let duration = 3000 * (1 + durationMod / 100); // ms
-        this.poisonInstances.push({
-            dps: dps,
-            endTime: Date.now() + duration
-        });
-    }
-
-    tickPoison() {
-        if (!this.gameRunning) return;
-        const now = Date.now();
-        this.poisonInstances = this.poisonInstances.filter(p => p.endTime > now);
-
-        if (this.poisonInstances.length > 0) {
-            const totalDps = this.poisonInstances.reduce((sum, p) => sum + p.dps, 0);
-            if (totalDps > 0) {
-                this.dealDamage(totalDps, false, null, null, true);
-                const rect = this.sandbag.getBoundingClientRect();
-                this.showDamageNumber(rect.left + rect.width / 2, rect.top, Math.ceil(totalDps), false, '#aa00aa');
-            }
-        }
-    }
-
-    spawnSkeletons(count) {
-        if (count > 0 && this.skeletons !== count) {
-            this.skeletons = count;
-            const container = document.getElementById('minion-container');
-            container.innerHTML = ''; // Reset
-
-            for (let i = 0; i < count; i++) {
-                const el = document.createElement('div');
-                el.className = 'skeleton';
-                // Use Image
-                el.innerHTML = `<img src="skeleton_archer.png" alt="Skeleton" style="width:100%; height:100%; object-fit:contain;">`;
-
-                // Position Offset: Left-Up 5px per index
-                // Default position is handled by CSS, but we need relative offsets.
-                // Or absolute positioning inside container?
-                // Let's assume container is relative and skeleton is absolute.
-                // But current CSS likely positions .skeleton fixed? 
-                // Let's check CSS if possible, but assuming standard flow or absolute.
-                // User said: "기존궁수의 왼쪽위 5픽셀씩".
-                // If index 0 is at (0,0), index 1 is at (-5, -5).
-                el.style.position = 'absolute';
-                el.style.right = (20 + i * 5) + 'px'; // Move left (from right)
-                el.style.bottom = (20 + i * 5) + 'px'; // Move up
-                el.style.width = '60px';
-                el.style.height = '60px'; // Force size
-                container.appendChild(el);
-            }
-        }
-        if (count === 0 && this.skeletons > 0) {
-            this.skeletons = 0;
-            document.getElementById('minion-container').innerHTML = '';
-        }
-    }
-
-    skeletonShoot() {
-        if (!this.gameRunning || !this.skeletons) return;
-        const stats = this.calculateStats();
-        // Base Tick is 1000ms. If speed +50%, we add 1500ms worth of progress per tick?
-        // Or reduce threshold?
-        // Let's increment timer by 1000, and check against `1000 / (1 + speed/100)`.
-        this.skelTimer += 1000;
-
-        // Attack Speed Logic
-        let spdMult = 1;
-        if (stats.skelStormCount > 0) spdMult += (stats.skelSpeedBonus / 100);
-        else if (stats.skelSpeedBonus > 0) spdMult += (stats.skelSpeedBonus / 100);
-        const threshold = 1000 / spdMult;
-
-        if (this.skelTimer >= threshold) {
-            this.skelTimer -= threshold; // Keep remainder
-
-            let dmg = (this.sandbagLevel * 10); // Base Minion Damage (Weak)
-
-            // Bone Unity / Copy Logic
-            if (stats.boneUnity) {
-                let weaponBase = 0;
-                ['weapon1', 'weapon2', 'ring1', 'ring2'].forEach(k => { if (this.equipment[k]) weaponBase += this.equipment[k].baseDamage; });
-                const playerBase = this.char.baseDmg + weaponBase + stats.flatDamage;
-                dmg = playerBase * (1 + stats.incDmg / 100);
-            } else if (stats.minionCopyDmg > 0) {
-                // Copy: % of Player Damage
-                let weaponBase = 0;
-                ['weapon1', 'weapon2', 'ring1', 'ring2'].forEach(k => { if (this.equipment[k]) weaponBase += this.equipment[k].baseDamage; });
-                const playerBase = this.char.baseDmg + weaponBase + stats.flatDamage;
-                const playerTotal = playerBase * (1 + stats.incDmg / 100);
-                dmg = playerTotal * (stats.minionCopyDmg / 100);
-            }
-            dmg *= (1 + stats.minionDmg / 100);
-
-            if (stats.skelStormCount > 0) dmg *= (5 * stats.skelStormCount); // x5 Per Item
-
-            const arrows = stats.skelArrows;
-            const skelElements = document.querySelectorAll('.skeleton');
-            const sb = document.getElementById('sandbag');
-
-            skelElements.forEach(skel => {
-                for (let i = 0; i < arrows; i++) {
-                    setTimeout(() => {
-                        if (!this.gameRunning) return;
-
-                        if (skel && sb) {
-                            const sRect = skel.getBoundingClientRect();
-                            const bRect = sb.getBoundingClientRect();
-
-                            const arrow = document.createElement('div');
-                            arrow.className = 'arrow';
-                            arrow.innerHTML = `<img src="arrow.png" alt="Arrow" style="width:100%; height:100%; object-fit:contain; transform: rotate(45deg);">`;
-
-                            arrow.style.position = 'fixed';
-                            arrow.style.left = (sRect.left + 20) + 'px';
-                            arrow.style.top = (sRect.top + 20) + 'px';
-                            arrow.style.zIndex = '100'; // Ensure visibility
-                            arrow.style.pointerEvents = 'none'; // Prevent blocking clicks
-
-                            document.body.appendChild(arrow);
-                            requestAnimationFrame(() => {
-                                arrow.style.transition = 'all 0.4s linear';
-                                arrow.style.left = (bRect.left + bRect.width / 2) + 'px';
-                                arrow.style.top = (bRect.top + bRect.height / 2) + 'px';
-                            });
-                            setTimeout(() => { arrow.remove(); this.dealDamage(dmg); }, 400);
-                        } else { this.dealDamage(dmg); }
-                    }, i * 200);
-                }
-            });
-        }
-    }
-
-    calculateStats() {
-        let s = {
-            incDmg: 0, atkSpd: 0, critChance: 0, critMulti: 200, projectiles: 0,
-            weaponEffectScale: 0, poisonPercent: 0, skeletonCount: 0, minionDmg: 0,
-            skelArrows: 1, poisonChance: 0, boneUnity: false, poisonDurationInfo: 0,
-            drillRate: 0, awl: false, skelStormCount: 0, skelSpeedBonus: 0,
-            flatDamage: 0, minionCopyDmg: 0
+        $('gold-mode-toggle').onchange=e=>{
+            this.goldMode=e.target.checked;
+            this.toast(this.goldMode?'골드 모드 · 장비 대신 골드 획득':'장비 드롭 활성화');
+            this.changed();
         };
-        ['ring1', 'ring2'].forEach(k => { var i = this.equipment[k]; if (i) i.affixes.forEach(a => { if (a.stat === 'weaponEffectScale') s.weaponEffectScale += a.value; }); });
-        ['weapon1', 'weapon2', 'ring1', 'ring2'].forEach(k => {
-            const i = this.equipment[k]; if (!i) return;
-            // Absurdity handles itself via baseDamage
-            let scale = (i.type === 'weapon' ? 1 + s.weaponEffectScale / 100 : 1);
-            i.affixes.forEach(a => {
-                let v = a.value * scale;
-                if (a.stat === 'incDmg') s.incDmg += v;
-                if (a.stat === 'critChance') s.critChance += v;
-                if (a.stat === 'critMulti') s.critMulti += v;
-                if (a.stat === 'projectiles') s.projectiles += v;
-                if (a.stat === 'poisonDmg') s.poisonPercent += v;
-                if (a.stat === 'poisonChance') s.poisonChance += v;
-                if (a.stat === 'summonSkeleton') s.skeletonCount += a.value;
-                if (a.stat === 'minionDmg') s.minionDmg += v;
-                if (a.stat === 'skeletonArrow') s.skelArrows += v;
-                if (a.stat === 'uniqueBoneUnity') s.boneUnity = true;
-                if (a.stat === 'uniqueHornet') {
-                    s.poisonChance += 100; s.poisonPercent += 100; s.poisonDurationInfo += a.value;
-                }
-                if (a.stat === 'uniqueDrill') s.drillRate += a.value;
-                if (a.stat === 'awl') s.awl = true;
-                if (a.stat === 'minionCopyDmg') s.minionCopyDmg += a.value;
-                if (a.stat === 'skelSpeedBonus') s.skelSpeedBonus += a.value;
-                if (a.stat === 'uniqueAwl') s.awl = true;
-                if (a.stat === 'uniqueSkelStorm') { s.skelStormCount++; s.skelSpeedBonus += a.value; }
-            });
+        $('auto').onchange=e=>{
+            this.auto=e.target.checked;
+            this.toast(this.auto?'처치할 때마다 다음 레벨로 이동':'현재 레벨에서 반복 훈련');
+            this.changed();
+        };
+        on('close',()=>$('modal').close());
+        $('modal').addEventListener('click',e=>{
+            if(e.target===$('modal') && !e.target.closest('#content')){
+                const rect=$('modal').getBoundingClientRect();
+                if(e.clientX<rect.left || e.clientX>rect.right || e.clientY<rect.top || e.clientY>rect.bottom) $('modal').close();
+            }
         });
-
-
-        // Concave Mirror Ring Logic (Post-Calculation)
-        const r1 = this.equipment.ring1;
-        const r2 = this.equipment.ring2;
-
-        const applyMirror = (sourceRing, targetRing) => {
-            if (sourceRing && sourceRing.name === "오목거울 반지" && targetRing) {
-                let scale = 1;
-                targetRing.affixes.forEach(a => {
-                    let v = a.value * scale * 2; // Add 2x (Total 3x)
-                    if (a.stat === 'incDmg') s.incDmg += v;
-                    if (a.stat === 'critChance') s.critChance += v;
-                    if (a.stat === 'critMulti') s.critMulti += v;
-                    if (a.stat === 'projectiles') s.projectiles += v;
-                    if (a.stat === 'poisonDmg') s.poisonPercent += v;
-                    if (a.stat === 'poisonChance') s.poisonChance += v;
-                    if (a.stat === 'summonSkeleton') s.skeletonCount = (s.skeletonCount || 0) + 1; // Mirror adds +1 or copy value? Mirror doubles value usually.
-                    // But summonSkeleton value IS count. So a.value * 2? No, Mirror logic above does `v = a.value * scale * 2`.
-                    if (a.stat === 'summonSkeleton') s.skeletonCount += v;
-                    if (a.stat === 'minionDmg') s.minionDmg += v;
-                    if (a.stat === 'skeletonArrow') s.skelArrows += v;
-                    if (a.stat === 'weaponEffectScale') s.weaponEffectScale += v;
-                    if (a.stat === 'minionCopyDmg') s.minionCopyDmg += v;
-                    if (a.stat === 'skelSpeedBonus') s.skelSpeedBonus += v;
-                    if (a.stat === 'uniqueBoneUnity') s.boneUnity = true;
-                    if (a.stat === 'uniqueHornet') { s.poisonChance += 200; s.poisonPercent += 200; s.poisonDurationInfo += a.value * 2; }
-                    if (a.stat === 'uniqueAwl') s.awl = true;
-                    if (a.stat === 'uniqueDrill') s.drillRate += a.value * 2;
-                    if (a.stat === 'uniqueSkelStorm') { s.skelStormCount += 2; s.skelSpeedBonus += a.value * 2; }
-                });
-                // Copy Base Damage (Absurdity Support)
-                if (targetRing.baseDamage > 0) s.flatDamage += targetRing.baseDamage * 2;
+        const begin=()=>{
+            this.interacted=true;
+            if(audioCtx?.state==='suspended') audioCtx.resume();
+            startBGM();
+        };
+        document.addEventListener('pointerdown',begin,{once:true});
+        document.addEventListener('keydown',begin,{once:true});
+        $('sandbag-container').onpointerdown=e=>{
+            if(e.button===0){
+                e.preventDefault();
+                document.activeElement?.blur();
+                this.punch(true);
             }
         };
-
-        applyMirror(r1, r2);
-        applyMirror(r2, r1);
-
-        // Demon Sandbag Flag
-        ['weapon1', 'weapon2'].forEach(k => {
-            if (this.equipment[k] && this.equipment[k].name === "악마 샌드백") s.demonSandbag = true;
-        });
-
-        // Handle Electric Drill Loop
-        if (s.drillRate > 0) {
-            if (!this.drillInterval || this.drillRate !== this.currentDrillRate) {
-                if (this.drillInterval) clearInterval(this.drillInterval);
-                this.currentDrillRate = s.drillRate;
-                this.drillInterval = setInterval(() => {
-                    if (this.gameRunning) this.punch(null);
-                }, 1000 / s.drillRate);
+        document.addEventListener('keydown',e=>{
+            if($('modal').open || e.altKey || e.ctrlKey || e.metaKey) return;
+            if(e.key==='Escape') this.sale(false);
+            if(e.code==='KeyG' && !e.repeat) $('gold-mode-toggle').click();
+            if(e.code==='Space' || e.code==='Enter' && e.target===$('sandbag-container')){
+                if(e.target.matches('button:focus-visible,input:focus-visible')) return;
+                e.preventDefault();
+                if(!e.repeat) this.punch(true);
             }
-        } else {
-            if (this.drillInterval) { clearInterval(this.drillInterval); this.drillInterval = null; this.currentDrillRate = 0; }
-        }
+        });
+        document.addEventListener('click',e=>{
+            if(e.detail>0 && e.target.closest('button,input')) e.target.closest('button,input').blur();
+        });
+    }
 
+    applyAudio() {
+        isBgmMuted=this.audio.muted || !this.audio.music;
+        isSfxMuted=this.audio.muted || !this.audio.effects;
+        $('sound').classList.toggle('off',this.audio.muted);
+        $('sound').ariaLabel=this.audio.muted?'소리 켜기':'소리 끄기';
+        if(isBgmMuted) stopBGM();
+        else if(this.interacted) startBGM();
+    }
+
+    stepLevel(delta) {
+        const next=this.sandbagLevel+delta;
+        if(next===bossLevel) this.bossMenu();
+        else this.setLevel(next);
+    }
+
+    setLevel(level) {
+        const previous=this.sandbagLevel;
+        this.sandbagLevel=Math.max(1,Math.min(1000000, Math.floor(level)));
+        const n=this.sandbagLevel, extra=Math.max(0,n-3000);
+        this.boss=n===bossLevel;
+        if(this.boss && previous!==bossLevel) this.returnLevel=previous;
+        this.sandbagMaxHp=this.boss?100000000:n*100+5*extra*(extra+1);
+        this.sandbagHp=this.sandbagMaxHp;
+        this.poison=[];
+        this.startTime=Date.now();
+        this.startDamage=this.damage;
+        $('stage').textContent='Lv.'+n;
+        $('stage').classList.toggle('long',n>=1000);
+        $('enemy').textContent=this.boss?'악마':n>=3000?'황금백':'센드백';
+        $('btn-boss').querySelector('span').textContent=this.boss?'전투 이탈':'보스 도전';
+        $('btn-prev-lvl').disabled=n===1;
+        $('btn-next-lvl').disabled=n===1000000;
+        Art.bag($('normal'),this.boss,false,n>=3000);
+        Art.bag($('hurt'),this.boss,true,n>=3000);
+        this.updateHp();
+        this.changed();
+    }
+
+    updateHp() {
+        $('hp-bar').style.width=Math.max(0,this.sandbagHp/this.sandbagMaxHp*100)+'%';
+        const fmt=mobile.matches || this.sandbagMaxHp>1e10 ? brief:number;
+        $('hp-text').textContent=fmt(Math.max(0,this.sandbagHp))+' / '+fmt(this.sandbagMaxHp);
+    }
+
+    stats() {
+        const s={base:this.char.baseDmg+this.training*3,incDmg:0,critChance:0,critMulti:200,
+            weaponEffectScale:0,poisonDmg:0,poisonChance:10,poisonDuration:100,summonSkeleton:0,
+            skeletonArrow:1,skelSpeedBonus:0,minionDmg:0,minionCopyDmg:0,drillRate:0,storm:0};
+        // Resolve ring amplification before calculating weapon affixes.
+        for(const key of ['ring1','ring2','weapon1','weapon2']){
+            const item=this.equipment[key];
+            if(!item) continue;
+            const ring=key.startsWith('ring');
+            const other=this.equipment[key==='ring1'?'ring2':'ring1'];
+            const mirrored=ring && other?.name==='오목거울 반지';
+            s.base+=item.baseDamage*(mirrored?3:1);
+            const scale=ring?(mirrored?3:1):1+s.weaponEffectScale/100;
+            for(const {stat,value} of item.affixes){
+                if(stat==='uniqueBoneUnity') s.copy=true;
+                else if(stat==='uniqueAwl') s.awl=true;
+                else if(stat==='uniqueDrill') s.drillRate+=value;
+                else if(stat==='uniqueDemonSandbag') s.demon=true;
+                else if(stat==='uniqueHornet'){
+                    s.poisonChance+=100; s.poisonDmg+=100; s.poisonDuration+=value;
+                } else if(stat==='uniqueSkelStorm'){
+                    s.storm+=scale; s.skelSpeedBonus+=value*scale;
+                } else if(Object.hasOwn(s,stat)) s[stat]+=value*scale;
+            }
+        }
+        s.critChance=Math.min(100,s.critChance);
+        s.mult=1+s.incDmg/100;
+        s.expected=Math.floor((15+s.base)*s.mult*(1+s.critChance/100*(s.critMulti/100-1))*5);
         return s;
     }
 
-    spawnDrop() {
-        if (this.goldMode) {
-            const amount = this.sandbagLevel * getRandomInt(5, 15);
-            this.gold += amount; this.updateGoldUI();
-            const rect = this.sandbag.getBoundingClientRect();
-            const el = document.createElement('div'); el.className = 'gold-text'; el.textContent = `+${amount} G`;
-            el.style.left = (rect.left + rect.width / 2) + 'px'; el.style.top = (rect.top) + 'px';
-            document.body.appendChild(el); setTimeout(() => el.remove(), 1000); playSound('coin'); return;
+    punch(manual) {
+        if(!this.running || $('modal').open) return;
+        const now=performance.now();
+        if(manual) {
+            if(this.lastHit && now-this.lastHit<40) return;
+            this.combo=now-this.lastHit>1300 ? 1 : this.combo+1;
+            this.lastHit=now;
+            this.best=Math.max(this.best,this.combo);
+            if(this.combo%10===0){
+                this.gold+=5;
+                $('bonus').textContent=this.combo+' COMBO  +5 G';
+                clearTimeout(this.bonusTimer);
+                this.bonusTimer=setTimeout(()=>$('bonus').textContent='',1050);
+                this.updateWallet();
+            }
+            $('hint').style.opacity=0;
+            if(now>=this.feverEnd && ++this.heat>=20){
+                this.heat=0;
+                this.feverEnd=now+7000;
+                this.toast('FEVER!  7초간 펀치 피해 ×3');
+                playSound('drop_legendary');
+            }
+            this.meter(now);
         }
-        if (this.drops.length >= 100) this.drops.shift();
-        const types = ['weapon', 'ring', 'weapon', 'ring'];
-        const type = types[Math.floor(Math.random() * types.length)];
-        const item = AffixSystem.rollItem(type, this.sandbagLevel);
+        const s=this.power;
+        const crit=Math.random()*100<s.critChance;
+        const hot=now<this.feverEnd;
+        let dmg=(getRandomInt(10,20)+s.base)*s.mult*(crit?s.critMulti/100:1)*(hot?3:1);
+        if(s.awl && Math.random()<.1) dmg+=this.sandbagMaxHp*.01;
+        const jackpot=s.demon && Math.random()<.01;
+        if(jackpot) dmg=getRandomInt(1,100000000);
+        if(manual) this.animatePunch(crit || hot);
+        this.dealDamage(dmg,crit || hot || jackpot,jackpot?'#ff5879':undefined);
+        if(this.running && s.poisonDmg && Math.random()*100<s.poisonChance){
+            this.poison.push({dmg:dmg*s.poisonDmg/100,until:now+30*s.poisonDuration});
+        }
+    }
+
+    meter(now) {
+        const hot=now<this.feverEnd;
+        $('arena').classList.toggle('hot',hot);
+        $('combo').textContent=this.combo;
+        $('fever').style.width=(hot?(this.feverEnd-now)/70:this.heat*5)+'%';
+        $('fever-label').innerHTML=hot?'FEVER ×3 <span>'+((this.feverEnd-now)/1000).toFixed(1)+'s</span>':'FEVER <span>'+this.heat+' / 20</span>';
+    }
+
+    tick() {
+        const now=performance.now();
+        if(this.combo && now-this.lastHit>1300){
+            this.combo=0;
+            this.meter(now);
+            $('hint').style.opacity=1;
+        }
+        if(this.feverEnd){
+            if(now>=this.feverEnd) this.feverEnd=0;
+            this.meter(now);
+        }
+        if(!this.running || document.hidden || $('modal').open) return;
+        const s=this.power;
+        this.drillCharge+=s.drillRate/20;
+        if(this.drillCharge>=1){
+            this.drillCharge--;
+            this.punch(false);
+        }
+        if(s.summonSkeleton && this.running){
+            this.summonCharge+=(1+s.skelSpeedBonus/100)/20;
+            if(this.summonCharge>=1) {
+                this.summonCharge--;
+                const base=s.copy||s.minionCopyDmg ? s.base*s.mult*(s.copy?1:s.minionCopyDmg/100) : this.sandbagLevel*10;
+                this.dealDamage(base*(1+s.minionDmg/100)*Math.max(1,s.storm*5)*s.skeletonArrow*s.summonSkeleton,false,'#90edff');
+                this.arrow();
+            }
+        }
+        if(this.poison.length && this.running && ++this.poisonCharge>=20){
+            this.poisonCharge=0;
+            this.poison=this.poison.filter(p=>p.until+50>=now);
+            if(this.poison.length) this.dealDamage(this.poison.reduce((sum,p)=>sum+p.dmg,0),false,'#8eff83');
+        }
+    }
+
+    dealDamage(amount,crit=false,color) {
+        if(!this.running) return;
+        const damage=Math.ceil(amount);
+        this.damage+=damage;
+        this.sandbagHp-=damage;
+        this.float(brief(damage)+(crit?'!':''),crit,color);
+        if(this.sandbagHp<=0) this.kill();
+        this.updateHp();
+        $('score').textContent=brief(this.damage);
+        $('score').classList.toggle('long',$('score').textContent.length>5);
+        this.changed();
+    }
+
+    kill() {
+        this.kills++;
+        if(this.boss){
+            this.bossWins++;
+            this.running=false;
+            const time=((Date.now()-this.startTime)/1000).toFixed(1);
+            const damage=this.damage-this.startDamage;
+            const item=this.bossDrop();
+            this.drop(item);
+            this.sandbagHp=this.sandbagMaxHp;
+            this.open('보스 처치!',`<p>전투 시간 ${time}초 · 피해 ${number(damage)}</p>
+                <p>전리품에 <em>${item.name}</em> 추가!</p>
+                <button id="again" class="red">재도전</button><button id="back">훈련으로 돌아가기</button>`);
+            $('modal').onclose=()=>{
+                $('modal').onclose=null;
+                this.running=true;
+                this.setLevel(this.retry ? bossLevel : this.returnLevel||1);
+                this.retry=false;
+            };
+            $('again').onclick=()=>{this.retry=true; $('modal').close()};
+            $('back').onclick=()=>$('modal').close();
+            playSound('drop_unique');
+            return;
+        }
+        const ch=this.char;
+        ch.xp+=this.sandbagMaxHp;
+        while(ch.xp>=ch.maxXp){
+            ch.xp-=ch.maxXp;
+            ch.maxXp=Math.floor(ch.maxXp*1.5);
+            ch.level++;ch.baseDmg++;
+        }
+        this.sandbagHp=this.sandbagMaxHp;
+        const bonus=this.goldMode ? getRandomInt(5,15) : 2;
+        this.gold+=bonus*this.sandbagLevel;
+        if(this.goldMode) {
+            playSound('coin');
+            this.float('+'+brief(bonus*this.sandbagLevel)+' G',false,'#ffda48');
+        } else {
+            const item=AffixSystem.rollItem(Math.random()<.5?'ring':'weapon',this.sandbagLevel);
+            this.drop(item);
+            if(['epic','rare'].includes(item.rarity)) playSound('drop_rare');
+            if(['legendary','unique'].includes(item.rarity)) {
+                playSound('drop_legendary');
+                this.toast(ranks[item.rarity]+' 전리품 · '+item.name);
+            }
+        }
+        if(this.auto && this.sandbagLevel<1000000) this.setLevel(this.sandbagLevel===999?1001:this.sandbagLevel+1);
+        this.updateStats();
+    }
+
+    bossDrop() {
+        const demon=Math.random()<.5;
+        const item=new Item(demon?'weapon':'ring');
+        item.name=demon?'악마 샌드백':'오목거울 반지';
+        item.rarity='unique';item.level=bossLevel;
+        item.baseDamage=demon?666:0;
+        item.affixes=[{stat:demon?'uniqueDemonSandbag':'uniqueConcaveMirror',value:demon?1:3,tier:0}];
+        return item;
+    }
+
+    animatePunch(big) {
+        playSound('hit');
+        this.left=!this.left;
+        const fist=$(this.left?'left':'right');
+        fist.classList.remove('punch');
+        void fist.offsetWidth;
+        fist.classList.add('punch');
+        fist.onanimationend=()=>fist.classList.remove('punch');
+        $('sandbag').classList.add('hit');
+        clearTimeout(this.faceTimer);
+        this.faceTimer=setTimeout(()=>$('sandbag').classList.remove('hit'),160);
+        if(reduced.matches) return;
+        const deg=(this.left?-1:1)*(big?12:7);
+        this.swing?.cancel();
+        this.swing=$('swing').animate([{transform:'rotate(0)'},{transform:`rotate(${deg}deg) scaleY(.95)`,offset:.2},{transform:`rotate(${-deg*.38}deg)`,offset:.6},{transform:'rotate(0)'}],{duration:380,easing:'ease-out'});
+        for(let i=0;i<(big?14:8);i++){
+            const el=document.createElement('i'),angle=Math.random()*Math.PI*2;
+            el.className='spark';
+            el.style.cssText=`top:57%;left:calc(50% + ${this.left?-1:1} * 9cqh);--dx:${Math.cos(angle)*18}cqh;--dy:${Math.sin(angle)*18}cqh;background:${['#fffbd2','#ffbc1e','#ff7145'][i%3]}`;
+            $('effects').append(el);
+            setTimeout(()=>el.remove(),350);
+        }
+    }
+
+    float(value,crit,color) {
+        const el=document.createElement('div');
+        el.className='float'+(crit?' crit':'');
+        el.textContent=value;
+        el.style.left=(50+(this.left?1:-1)*(10+Math.random()*6))+'%';
+        el.style.top=(40+Math.random()*14)+'%';
+        if(color) el.style.color=color;
+        $('effects').append(el);
+        setTimeout(()=>el.remove(),750);
+    }
+
+    arrow() {
+        if(reduced.matches) return;
+        const arrow=new Image();
+        arrow.src='arrow.png';arrow.className='arrow';
+        $('effects').append(arrow);
+        arrow.animate([{left:'84%',top:'74%'},{left:'49%',top:'50%'}],200).onfinish=()=>arrow.remove();
+    }
+    updateWallet() {
+        const wallet=$('gold-display-top');
+        wallet.textContent=brief(this.gold)+' G';
+        wallet.classList.toggle('long',wallet.textContent.length>6);
+    }
+
+    updateStats() {
+        const ch=this.char;
+        $('char-level').textContent='Lv.'+ch.level;
+        $('xp-bar').style.width=ch.xp/ch.maxXp*100+'%';
+        $('xp-text').textContent=brief(ch.xp)+' / '+brief(ch.maxXp);
+        this.updateWallet();
+        $('score').textContent=brief(this.damage);
+        $('score').classList.toggle('long',$('score').textContent.length>5);
+        this.power=this.stats();
+        $('dps').textContent=brief(this.power.expected);
+        const minions=$('minion-container');
+        if(minions.childElementCount!==this.power.summonSkeleton){
+            minions.innerHTML='<img src="skeleton_archer.png" alt="">'.repeat(this.power.summonSkeleton);
+        }
+    }
+
+    refresh() {
+        this.updateStats();
+        $('tip').hidden=true;
+        $('auto').checked=this.auto;
+        $('gold-mode-toggle').checked=this.goldMode;
+        $('inv-count').textContent=this.inventory.length+' / '+capacity;
+        $('equipment-slots').replaceChildren(...Object.entries(slots).map(([key,label])=>{
+            const wrap=document.createElement('div');
+            wrap.className='equip-slot';
+            const tile=this.tile(this.equipment[key],key);
+            tile.dataset.key=key;
+            if(!this.equipment[key]){
+                tile.innerHTML='<img class="ghost" alt="" src="'+Art.sprites[key.slice(0,-1)]+'">';
+                tile.title=label;
+            }
+            wrap.append(tile,label);
+            return wrap;
+        }));
+        this.grid('inventory-grid',this.inventory,'inventory');
+        this.renderDrops();
+        this.changed();
+    }
+
+    grid(id,list,source) {
+        $(id).replaceChildren(...Array.from({length:capacity},(_,i)=>this.tile(list[i],source)));
+    }
+
+    visible() {
+        return this.drops.filter(i=>this.filters.includes(i.rarity)).reverse();
+    }
+
+    drop(item) {
+        if(this.drops.length>=100){
+            const oldest=this.drops.findIndex(i=>i.rarity!=='unique');
+            if(oldest<0 && item.rarity!=='unique') return;
+            this.drops.splice(Math.max(0,oldest),1);
+        }
         this.drops.push(item);
-        if (item.rarity === 'unique') playSound('drop_legendary');
-        else if (item.rarity === 'legendary') playSound('drop_legendary');
-        else if (item.rarity === 'epic' || item.rarity === 'rare') playSound('drop_rare');
         this.renderDrops();
     }
 
     renderDrops() {
-        this.groundItemsDiv.innerHTML = '';
-        const filters = Array.from(document.querySelectorAll('#loot-filter input:checked')).map(cb => cb.dataset.filter);
-        const visibleDrops = this.drops.filter(i => (filters.includes(i.rarity) || i.rarity === 'unique'));
-        const show = visibleDrops.slice(-20).reverse();
-
-        for (let i = 0; i < 20; i++) {
-            const slot = document.createElement('div');
-            slot.className = 'slot'; // Reuse slot class for sizing
-
-            if (show[i]) {
-                const item = show[i];
-                const el = document.createElement('div');
-                el.className = `ground-item ${item.rarity}`;
-                el.innerHTML = `${item.icon}<div class='item-level'>${item.level}</div>`;
-                el.setAttribute('data-tooltip-html', item.getTooltipHTML());
-
-                let clicks = 0;
-                let timer = null;
-                el.onclick = (e) => {
-                    e.preventDefault();
-                    clicks++;
-                    if (clicks === 1) {
-                        timer = setTimeout(() => {
-                            clicks = 0;
-                            const rect = el.getBoundingClientRect();
-                            this.showTooltip(item.getTooltipHTML(), rect.right, rect.top);
-                        }, 250);
-                    } else {
-                        clearTimeout(timer);
-                        clicks = 0;
-                        this.lootItem(this.drops.indexOf(item)); // Use helper
-                    }
-                };
-
-                // Desktop Drag (Loot)
-                el.setAttribute('draggable', 'true');
-                el.style.touchAction = 'none'; // FIX: Force touch drag only
-                el.ondragstart = (e) => {
-                    e.dataTransfer.setData('text/plain', JSON.stringify({ source: 'drop', index: this.drops.indexOf(item) }));
-                };
-
-                // Touch Drag (Loot)
-                el.ontouchstart = (e) => {
-                    this.draggingDropIdx = this.drops.indexOf(item);
-                    this.touchStartTime = Date.now();
-                };
-                el.ontouchmove = (e) => this.handleTouchMove(e, el);
-                el.ontouchend = (e) => {
-                    // Remove Ghost
-                    this.removeGhost();
-                    // Check Drop
-                    const touch = e.changedTouches[0];
-                    const target = document.elementFromPoint(touch.clientX, touch.clientY);
-
-                    if (target) {
-                        const equipSlot = target.closest('.slot[data-equippable]');
-                        const invGrid = target.closest('#inventory-grid');
-
-                        if (invGrid) {
-                            this.lootItem(this.draggingDropIdx);
-                        } else if (equipSlot) {
-                            // FIX: Mobile Drop to Equip from Ground
-                            if (this.inventory.length >= 20) {
-                                alert("인벤토리가 가득 찼습니다!");
-                            } else {
-                                const item = this.drops[this.draggingDropIdx];
-                                if (item) {
-                                    const key = equipSlot.getAttribute('data-key');
-                                    // Loot first
-                                    this.drops.splice(this.draggingDropIdx, 1);
-                                    this.inventory.push(item);
-                                    const newIdx = this.inventory.length - 1;
-                                    // Equip
-                                    this.equip(item, newIdx, key);
-                                    this.renderDrops();
-                                }
-                            }
-                        }
-                    }
-                    this.draggingDropIdx = null;
-                };
-
-                slot.appendChild(el);
-            }
-            this.groundItemsDiv.appendChild(slot);
-        }
+        $('tip').hidden=true;
+        this.grid('ground-items',this.visible(),'drops');
+        $('filter').classList.toggle('blue',this.filters.length<5);
     }
 
-    renderInventory() {
-        this.inventoryGrid.innerHTML = '';
-        for (let i = 0; i < 20; i++) {
-            const slot = document.createElement('div'); slot.className = 'slot';
-            // Allow dropping loot here directly? handled by grid parent ondrop
-
-            if (this.inventory[i]) {
-                const item = this.inventory[i];
-                const el = document.createElement('div');
-                el.className = `item ${item.rarity} ${item.type}`;
-                el.innerHTML = `${item.icon}<div class='item-level'>${item.level}</div>`;
-                if (item.rarity === 'unique') el.classList.add('unique');
-                el.setAttribute('data-tooltip-html', item.getTooltipHTML());
-                el.setAttribute('draggable', 'true');
-                el.style.touchAction = 'none'; // FIX: Force touch drag only
-
-                // --- DRAG EVENTS (DESKTOP) ---
-                el.ondragstart = (e) => {
-                    e.dataTransfer.setData('text/plain', JSON.stringify({ source: 'inventory', index: i }));
-                    this.draggingItemIdx = i; // fallback
-                };
-
-                // --- TOUCH DRAG EVENTS (MOBILE) ---
-                el.ontouchstart = (e) => {
-                    this.draggingItemIdx = i;
-                    this.touchStartTime = Date.now();
-                    this.touchStartX = e.touches[0].clientX;
-                    this.touchStartY = e.touches[0].clientY;
-                    this.dragGhost = null; // Reset ghost
-                };
-                el.ontouchmove = (e) => this.handleTouchMove(e, el);
-
-                el.ontouchend = (e) => {
-                    this.removeGhost();
-                    const touch = e.changedTouches[0];
-                    const target = document.elementFromPoint(touch.clientX, touch.clientY);
-
-                    // Drag Drop Logic
-                    if (this.draggingItemIdx !== null && (Math.abs(touch.clientX - this.touchStartX) > 10 || Math.abs(touch.clientY - this.touchStartY) > 10)) {
-                        if (target) {
-                            const slot = target.closest('.slot[data-equippable]');
-                            if (slot) {
-                                const key = slot.getAttribute('data-key');
-                                this.equip(item, i, key);
-                            } else if (target.closest('#trash-can')) {
-                                this.inventory.splice(i, 1);
-                                this.renderInventory();
-                            }
-                        }
-                    } else {
-                        // It was a Tap
-                        const now = Date.now();
-                        // FIX: Check delete mode on Tap
-                        if (this.deleteMode) {
-                            this.inventory.splice(i, 1);
-                            this.renderInventory();
-                            this.draggingItemIdx = null;
-                            return;
-                        }
-
-                        if (this.lastTapTime && (now - this.lastTapTime < 300) && this.lastTapItemIdx === i) {
-                            // DOUBLE TAP -> Auto Equip
-                            this.autoEquip(item, i);
-                            this.lastTapTime = 0; // Reset
-                        } else {
-                            // Single Tap -> Tooltip
-                            const rect = el.getBoundingClientRect();
-                            this.showTooltip(item.getTooltipHTML(), rect.right, rect.top);
-                            this.lastTapTime = now;
-                            this.lastTapItemIdx = i;
-                        }
-                    }
-                    this.draggingItemIdx = null;
-                };
-
-                // Desktop Click
-                el.onclick = (e) => {
-                    if (e.pointerType === 'mouse') {
-                        if (this.deleteMode) {
-                            this.inventory.splice(i, 1);
-                            this.renderInventory();
-                        } else {
-                            const rect = el.getBoundingClientRect();
-                            this.showTooltip(item.getTooltipHTML(), rect.right, rect.top);
-                        }
-                    }
-                };
-
-                slot.appendChild(el);
-            }
-            this.inventoryGrid.appendChild(slot);
-        }
-        document.getElementById('inv-count').textContent = this.inventory.length;
-    }
-
-    // Shared Touch Move Logic
-    handleTouchMove(e, el) {
-        if (this.draggingItemIdx !== null || this.draggingDropIdx !== null) {
-            e.preventDefault();
-            const touch = e.touches[0];
-            if (!this.dragGhost) {
-                this.dragGhost = el.cloneNode(true);
-                this.dragGhost.style.position = 'fixed';
-                this.dragGhost.style.zIndex = '9999';
-                this.dragGhost.style.pointerEvents = 'none';
-                this.dragGhost.style.width = '50px';
-                this.dragGhost.style.height = '50px';
-                this.dragGhost.style.opacity = '0.8';
-                this.dragGhost.style.background = '#444';
-                this.dragGhost.style.borderRadius = '5px';
-                document.body.appendChild(this.dragGhost);
-            }
-            this.dragGhost.style.left = (touch.clientX - 25) + 'px';
-            this.dragGhost.style.top = (touch.clientY - 25) + 'px';
-        }
-    }
-    removeGhost() { if (this.dragGhost) { this.dragGhost.remove(); this.dragGhost = null; } }
-
-    autoEquip(item, idx) {
-        // Find best slot
-        const type = item.type; // 'weapon' or 'ring'
-        let targetKey = null;
-
-        // 1. Check for empty slots
-        if (type === 'weapon') {
-            if (!this.equipment.weapon1) targetKey = 'weapon1';
-            else if (!this.equipment.weapon2) targetKey = 'weapon2';
-            else targetKey = 'weapon1'; // Default swap
-        } else {
-            if (!this.equipment.ring1) targetKey = 'ring1';
-            else if (!this.equipment.ring2) targetKey = 'ring2';
-            else targetKey = 'ring1'; // Default swap
-        }
-
-        if (targetKey) this.equip(item, idx, targetKey);
-    }
-
-    equip(item, idx, targetSlotKey) {
-        if (targetSlotKey) {
-            const keyType = targetSlotKey.startsWith('weapon') ? 'weapon' : 'ring';
-            if (item.type !== keyType) return; // Wrong slot type
-
-            this.inventory.splice(idx, 1);
-            const oldItem = this.equipment[targetSlotKey];
-            if (oldItem) this.inventory.push(oldItem);
-
-            this.equipment[targetSlotKey] = item;
-            this.renderEquipment(); this.renderInventory();
-        }
-    }
-
-    renderEquipment() {
-        ['weapon1', 'weapon2', 'ring1', 'ring2'].forEach(k => {
-            const div = document.querySelector(`.slot[data-key="${k}"] .slot-content`);
-            div.innerHTML = '';
-            const i = this.equipment[k];
-            if (i) {
-                const el = document.createElement('div'); el.className = `item ${i.rarity} ${i.type}`;
-                if (i.rarity === 'unique') el.classList.add('unique');
-                el.style.width = '100%'; el.style.height = '100%';
-                el.innerHTML = `${i.icon}<div class='item-level'>${i.level}</div>`;
-                el.setAttribute('data-tooltip-html', i.getTooltipHTML());
-                el.setAttribute('data-tooltip-html', i.getTooltipHTML());
-                el.style.touchAction = 'none';
-
-                // Click -> Show Tooltip (User Request)
-                el.onclick = (e) => {
-                    const rect = el.getBoundingClientRect();
-                    this.showTooltip(i.getTooltipHTML(), rect.right, rect.top);
-                };
-
-                // Drag -> Unequip preparation
-                el.setAttribute('draggable', 'true');
-                el.ondragstart = (e) => {
-                    e.dataTransfer.setData('text/plain', JSON.stringify({ source: 'equip', key: k }));
-                };
-                el.ontouchstart = (e) => {
-                    this.touchStartTime = Date.now();
-                    this.touchStartX = e.touches[0].clientX;
-                    this.touchStartY = e.touches[0].clientY;
-                    this.draggingEquipKey = k;
-                };
-                el.ontouchmove = (e) => this.handleTouchMove(e, el);
-                el.ontouchend = (e) => {
-                    this.removeGhost();
-                    const touch = e.changedTouches[0];
-                    // Tap -> Tooltip (Backup for touch)
-                    if (Date.now() - this.touchStartTime < 300 && Math.abs(touch.clientX - this.touchStartX) < 10) {
-                        const rect = el.getBoundingClientRect();
-                        this.showTooltip(i.getTooltipHTML(), rect.right, rect.top);
-                    } else {
-                        // Drag Drop (Touch) - Check if dropped on inventory
-                        const target = document.elementFromPoint(touch.clientX, touch.clientY);
-                        if (target && target.closest('#inventory-grid')) {
-                            // Unequip
-                            if (this.inventory.length < 20) {
-                                this.equipment[k] = null;
-                                this.inventory.push(i);
-                                this.renderEquipment();
-                                this.renderInventory();
-                            } else {
-                                alert("인벤토리가 꽉 찼습니다.");
-                            }
-                        }
-                    }
-                    this.draggingEquipKey = null;
-                };
-
-                div.appendChild(el);
-            }
-        });
-    }
-
-    updateDPS() {
-        // Expected DPS (5 Hits)
-        const s = this.calculateStats();
-        let weaponBase = 0;
-        ['weapon1', 'weapon2', 'ring1', 'ring2'].forEach(k => { if (this.equipment[k]) weaponBase += this.equipment[k].baseDamage; });
-        const avgBase = 15 + this.char.baseDmg + weaponBase + s.flatDamage; // 15 is avg of 10~20 rand
-        const avgTotal = avgBase * (1 + s.incDmg / 100);
-        const critFactor = (s.critChance / 100) * (s.critMulti / 100) + (1 - Math.min(s.critChance, 100) / 100);
-        // Demon Jackpot Average: 1% * 50M = 500,000? No, let's stick to standard DPS.
-        // The user asked for "5 clicks average".
-        const avgHit = avgTotal * critFactor;
-        const expected5 = Math.floor(avgHit * 5);
-
-        const dpsEl = document.getElementById('dps');
-        if (dpsEl) {
-            dpsEl.textContent = expected5.toLocaleString();
-            // Hacky label update
-            if (dpsEl.previousElementSibling && dpsEl.previousElementSibling.textContent.includes('1분')) {
-                dpsEl.previousElementSibling.textContent = '예상 데미지 (5타):';
-            }
-        }
-    }
-
-    updateUI() {
-        document.getElementById('score').textContent = this.damage.toLocaleString();
-        this.updateDPS();
-    }
-    playPunchAnim() { this.sandbag.classList.remove('hit'); void this.sandbag.offsetWidth; this.sandbag.classList.add('hit'); playSound('hit'); }
-    showDamageNumber(x, y, v, c, color) {
-        const el = document.createElement('div'); el.className = `damage-text ${c ? 'crit' : ''}`; el.textContent = v.toLocaleString();
-        el.style.left = (x + (Math.random() - 0.5) * 40) + 'px'; el.style.top = (y - 50) + 'px';
-        if (color) el.style.color = color;
-        document.body.appendChild(el); setTimeout(() => el.remove(), 800);
-    }
-    showProjectiles(c, x, y) { for (let i = 0; i < c; i++) { const d = document.createElement('div'); d.style.cssText = `position:absolute;width:5px;height:5px;background:#0ff;border-radius:50%;left:${x}px;top:${y}px;transition:0.5s;pointer-events:none;`; document.body.appendChild(d); requestAnimationFrame(() => { d.style.transform = `translate(${Math.cos(Math.random() * 6) * 100}px,${Math.sin(Math.random() * 6) * 100}px)`; d.style.opacity = 0; }); setTimeout(() => d.remove(), 500); } }
-    // --- New Features Logic ---
-
-    // 1. Save/Load
-    saveGame() {
-        const data = {
-            char: this.char,
-            sandbagLevel: this.sandbagLevel,
-            gold: this.gold,
-            inventory: this.inventory,
-            equipment: this.equipment,
-            filters: Array.from(document.querySelectorAll('#loot-filter input')).map(cb => ({ k: cb.dataset.filter, v: cb.checked }))
+    tile(item,source) {
+        const tile=document.createElement(item?'button':'div');
+        tile.className='slot';
+        if(!item) return tile;
+        tile.classList.add('item',item.rarity);
+        tile.ariaLabel=item.name+' Lv.'+item.level;
+        const img=new Image();
+        img.src=Art.sprites[item.type];
+        img.alt='';
+        if(item.rarity==='unique') img.style.filter='hue-rotate(250deg) drop-shadow(0 0 5px #ff87bf)';
+        const lvl=document.createElement('span');
+        lvl.textContent=brief(item.level);
+        tile.append(img,lvl);
+        tile.onpointerenter=e=>{
+            if(e.pointerType!=='mouse' || this.drag || $('modal').open) return;
+            const tip=$('tip'),rect=tile.getBoundingClientRect();
+            tip.innerHTML=item.getTooltipHTML();
+            tip.hidden=false;
+            tip.style.left=Math.min(rect.left,innerWidth-tip.offsetWidth-10)+'px';
+            tip.style.top=Math.max(8,rect.top-tip.offsetHeight-10)+'px';
         };
-        try {
-            localStorage.setItem(this.storageKey, JSON.stringify(data));
-            alert("저장되었습니다!");
-        } catch (e) { alert("저장 실패 (Local Storage 오류)"); }
-    }
-
-    loadGame() {
-        const str = localStorage.getItem(this.storageKey);
-        if (!str) return alert("저장된 데이터가 없습니다.");
-        try {
-            const data = JSON.parse(str);
-            // Validations
-            if (data.char) { Object.assign(this.char, data.char); document.getElementById('char-level').textContent = `Lv.${this.char.level}`; document.getElementById('xp-bar').style.width = this.char.xp / this.char.maxXp * 100 + '%'; }
-            if (data.sandbagLevel) { this.sandbagLevel = data.sandbagLevel; this.changeSandbagLevel(0); }
-            if (data.gold) { this.gold = data.gold; this.updateGoldUI(); }
-
-            // Rehydrate Items
-            const hydrate = (i) => {
-                if (!i) return null;
-                const item = new Item(i.type);
-                Object.assign(item, i);
-                return item;
+        tile.onpointerleave=()=>$('tip').hidden=true;
+        tile.onpointerdown=e=>{
+            if(e.button!==0 || this.drag) return;
+            $('tip').hidden=true;
+            const startX=e.clientX,startY=e.clientY;
+            let ghost;
+            const move=ev=>{
+                if(ev.pointerId!==e.pointerId) return;
+                if(!ghost && Math.hypot(ev.clientX-startX,ev.clientY-startY)>8){
+                    ghost=tile.cloneNode(true);
+                    this.drag=true;
+                    ghost.classList.add('drag');
+                    document.body.append(ghost);
+                }
+                if(ghost) {ghost.style.left=ev.clientX+'px';ghost.style.top=ev.clientY+'px'}
             };
-
-            if (data.inventory) { this.inventory = data.inventory.map(hydrate); this.renderInventory(); }
-            if (data.equipment) {
-                this.equipment = {
-                    weapon1: hydrate(data.equipment.weapon1),
-                    weapon2: hydrate(data.equipment.weapon2),
-                    ring1: hydrate(data.equipment.ring1),
-                    ring2: hydrate(data.equipment.ring2)
-                };
-                this.renderEquipment();
-            }
-            if (data.filters) {
-                data.filters.forEach(f => {
-                    const cb = document.querySelector(`#loot-filter input[data-filter="${f.k}"]`);
-                    if (cb) cb.checked = f.v;
-                });
-            }
-            this.renderDrops(); // Refresh filter
-            alert("불러오기 완료!");
-        } catch (e) {
-            console.error(e);
-            alert("세이브 파일이 손상되었습니다.");
-        }
+            const end=ev=>{
+                if(ev.pointerId!==e.pointerId) return;
+                removeEventListener('pointermove',move);
+                removeEventListener('pointerup',end);
+                removeEventListener('pointercancel',end);
+                if(!ghost) return;
+                ghost.remove();this.drag=false;
+                if(ev.type==='pointercancel') return;
+                const target=document.elementFromPoint(ev.clientX,ev.clientY);
+                const key=target?.closest('[data-key]')?.dataset.key;
+                if(key && !slots[source]) this.moveItem(item,source,key);
+                else if(target?.closest('#inventory-grid') && source!=='inventory') this.moveItem(item,source,'inventory');
+                else if(target?.closest('#trash-can') && source==='inventory') this.moveItem(item,source,'sell');
+            };
+            addEventListener('pointermove',move);
+            addEventListener('pointerup',end);
+            addEventListener('pointercancel',end);
+        };
+        tile.onclick=()=>{
+            if(source==='inventory' && this.sellMode) this.moveItem(item,source,'sell');
+            else this.itemMenu(item,source);
+        };
+        return tile;
     }
 
-    // 2. Boss Continue
-    continueGame() {
-        document.getElementById('victory-overlay').classList.add('hidden');
-        this.gameRunning = true;
-        // Do not reset sandbag level
-        if (this.poisonInterval) clearInterval(this.poisonInterval);
-        if (this.skelInterval) clearInterval(this.skelInterval);
-        this.poisonInterval = setInterval(() => this.tickPoison(), 1000);
-        this.skelInterval = setInterval(() => this.skeletonShoot(), 1000);
-        this.sandbagHp = this.sandbagMaxHp;
-        this.sandbag.classList.remove('dead');
-        this.updateHpBar();
+    sale(enabled) {
+        this.sellMode=enabled;
+        $('inventory-grid').classList.toggle('selling',enabled);
+        $('trash-can').classList.toggle('active',enabled);
+        $('trash-can').textContent=enabled?'판매 종료':'판매';
+        if(enabled) this.toast('판매할 장비를 선택하세요');
     }
 
-    // 3. Info Popups
-    showGenericModal(title, text) {
-        const m = document.getElementById('generic-modal');
-        m.querySelector('#modal-title').textContent = title;
-        m.querySelector('#modal-body').textContent = text;
-        m.classList.remove('hidden');
-    }
-
-    showDamageInfo() {
-        const text = `1. ⚔️ 기본 공격력 (Basic Attack)
-최종 데미지는 다음 순서로 계산됩니다:
-기본 깡공 합산: (캐릭터 기본공격력) + (착용 장비 기본공격력 합계) + (랜덤 보정 10~20)
-예: 레벨업으로 오른 공격력 + 칼/반지 깡공(어처구니 포함) + 10~20 사이 랜덤 값
-퍼센트 데미지 적용: 위 값에 (1 + 물리 피해 증가% / 100)을 곱함.
-크리티컬 판정: 크리티컬 발생 시 (크리티컬 피해% / 100)을 곱함. (기본 200% = 2배)
-
-2. ☠️ 중독 데미지 (Poison Damage)
-중독은 "그 한 방의 최종 데미지"를 기준으로 들어갑니다.
-발동 조건: 기본 10% + (중독 확률%)
-초당 데미지 (DPS): (그 때 터진 최종 물리 데미지) * (중독 데미지% / 100)
-지속 시간: 3초 (기본) * (1 + 시간 증가% / 100)
-즉, 깡공이 높고 크리티컬이 터진 한 방에 중독이 묻으면, 중독 데미지도 그만큼 엄청나게 뻥튀기됩니다.`;
-        this.showGenericModal("데미지 계산 공식", text);
-    }
-
-    showInvInfo() {
-        const text = `아이템을 쓰레기통 쪽으로 드레그하면 아이템이 인벤에서 제거됩니다.
-G키를 누르면 아이템이 나오는대신 센드백 레벨에 따른 소량의 골드를 얻습니다.
-상점에서는 현재 센드백레벨과 같은 아이템을 구매하실수 있습니다.`;
-        this.showGenericModal("인벤토리 도움말", text);
-    }
-
-    showDropInfo() {
-        const text = `M R E L 체크박스를 활성화해 드랍 아이템을 필터링 하세요.
-M은 한줄짜리옵션
-R은 두줄짜리옵션
-E는 세줄짜리옵션
-L은 네줄짜리옵션 혹은 유니크아이템만 보이게 합니다.`;
-        this.showGenericModal("드랍 및 필터", text);
-    }
-
-    showIntroInfo() {
-        const text = `센드백 키우기에 오신 것을 환영합니다!
-
-센드백 레벨이 높을수록 드랍되는 템의 데미지와 골드량이 증가합니다.
-드랍되는템에는 옵션이 1~4줄로 랜덤하게 붙습니다.
-1줄은 파랑, 2줄은 노랑, 3줄은 보라, 4줄은 주황으로 표현됩니다.
-
-즐거운 시간 되세요!`;
-        this.showGenericModal("게임 설명", text);
-    }
-
-    checkIntro() {
-        if (!localStorage.getItem('sb_intro_shown_v1')) {
-            this.showIntroInfo();
-            localStorage.setItem('sb_intro_shown_v1', 'true');
-        }
-    }
-
-    spawnBossDrop() {
-        // 50% Demon Sandbag, 50% Concave Mirror
-        const isDemon = Math.random() < 0.5;
-        const item = new Item(isDemon ? 'weapon' : 'ring');
-        item.rarity = 'unique';
-        item.level = 1000;
-
-        if (isDemon) {
-            item.name = "악마 샌드백";
-            item.icon = "👿";
-            item.baseDamage = 666;
-            item.affixes = [{ stat: 'uniqueDemonSandbag', value: 1, tier: 0 }];
+    moveItem(item,source,dest) {
+        const equipped=!!slots[source];
+        const idx=equipped?-1:this[source].indexOf(item);
+        if(equipped?this.equipment[source]!==item:idx<0) return;
+        if(slots[dest] && !dest.startsWith(item.type)) return this.toast('장비 종류를 확인하세요');
+        const old=this.equipment[dest];
+        if(source!=='inventory' && this.inventory.length>=capacity && (old || dest==='inventory')) return this.toast('인벤토리가 가득 찼습니다');
+        if(equipped) this.equipment[source]=null;
+        else this[source].splice(idx,1);
+        if(dest==='sell'){
+            const gold=item.level*5;
+            this.gold+=gold;
+            this.toast('판매 완료  +'+number(gold)+' G');
+            playSound('coin');
+        } else if(dest==='inventory') {
+            this.inventory.push(item);
         } else {
-            item.name = "오목거울 반지";
-            item.icon = "🪞"; // Mirror
-            item.affixes = [{ stat: 'uniqueConcaveMirror', value: 3, tier: 0 }];
+            if(old) this.inventory.push(old);
+            this.equipment[dest]=item;
         }
+        $('modal').close();
+        this.refresh();
+    }
 
-        // Push direct to drops
-        this.drops.push(item);
-        playSound('drop_unique');
-        this.renderDrops();
+    collect() {
+        const list=this.visible().slice(0,capacity-this.inventory.length);
+        if(!list.length) return this.toast(this.inventory.length===capacity?'인벤토리가 가득 찼습니다':'주울 전리품이 없습니다');
+        this.drops=this.drops.filter(i=>!list.includes(i));
+        this.inventory.push(...list);
+        this.sale(false);
+        this.refresh();
+        this.toast('전리품 '+list.length+'개 획득!');
+    }
+
+    toast(text) {
+        if($('modal').open) {
+            $('notice').textContent=text;
+            return;
+        }
+        clearTimeout(this.toastTimer);
+        $('toast').textContent=text;
+        this.toastTimer=setTimeout(()=>$('toast').textContent='',1650);
+    }
+
+    open(title,html) {
+        $('tip').hidden=true;
+        $('title').textContent=title;
+        $('content').innerHTML=html+'<div id="notice" role="status"></div>';
+        if(!$('modal').open) $('modal').showModal();
+        $('modal').scrollTop=0;
+    }
+
+    itemMenu(item,source) {
+        const keys=Object.keys(slots).filter(k=>k.startsWith(item.type));
+        this.open(ranks[item.rarity]+' · Lv.'+item.level,item.getTooltipHTML()+
+            (slots[source]?'':`<div class="buttons">${keys.map(k=>`<button class="blue" data-move="${k}">${slots[k]} ${this.equipment[k]?'교체':'장착'}</button>`).join('')}</div>`)+
+            (source==='inventory'?`<button data-move="sell">판매 · ${number(item.level*5)} G</button>`:
+                `<button data-move="inventory">${source==='drops'?'줍기':'장착 해제'}</button>`));
+        document.querySelectorAll('[data-move]').forEach(btn=>btn.onclick=()=>this.moveItem(item,source,btn.dataset.move));
+    }
+
+    filterMenu() {
+        this.open('전리품 필터',Object.entries(ranks).map(([key,label])=>
+            `<label class="${key}">${label}<input type="checkbox" value="${key}" ${this.filters.includes(key)?'checked':''} ${key==='unique'?'disabled':''}></label>`).join('')+
+            '<p>최근 전리품 100개까지 보관하며 고유 장비는 항상 표시합니다. 모두 줍기는 선택한 등급만 수집합니다.</p>');
+        $('content').onchange=()=>{
+            this.filters=Array.from(document.querySelectorAll('#content input:checked'),el=>el.value);
+            this.renderDrops();this.changed();
+        };
+        $('modal').addEventListener('close',()=>$('content').onchange=null,{once:true});
+    }
+
+    levelMenu() {
+        this.open('센드백 레벨',`<input id="level" aria-label="레벨" type="number" min="1" max="1000000" value="${this.sandbagLevel}">
+            <div class="buttons">${[-100,-10,10,100].map(n=>`<button data-delta="${n}">${n>0?'+':''}${n}</button>`).join('')}</div>
+            <p>레벨이 높을수록 더 강한 장비와 많은 골드를 얻습니다. Lv.1000은 보스 전용입니다.</p>
+            <button class="gold" id="go">이동</button>`);
+        const field=$('level');
+        document.querySelectorAll('[data-delta]').forEach(btn=>btn.onclick=()=>field.value=Math.min(1000000,Math.max(1,+field.value + +btn.dataset.delta)));
+        $('go').onclick=()=>{
+            if(!field.reportValidity() || !field.value) return;
+            if(+field.value===bossLevel && !this.boss) return this.bossMenu();
+            this.setLevel(+field.value);
+            $('modal').close();
+        };
+    }
+
+    bossMenu() {
+        if(this.boss) return this.setLevel(this.returnLevel||1);
+        this.open('악마 센드백',`<p>Lv.1000 · 체력 100,000,000</p>
+            <p>보스를 쓰러뜨리면 고유 장비 <em>악마 샌드백</em> 또는 <em>오목거울 반지</em>를 얻습니다.</p>
+            <p>전투 중 이탈하면 보스 체력이 초기화됩니다.</p><button class="red" id="enter">전투 시작</button>`);
+        $('enter').onclick=()=>{this.setLevel(bossLevel);$('modal').close()};
+    }
+
+    statsMenu() {
+        const s=this.power;
+        const lines=[
+            ['레벨',this.char.level],['경험치',brief(this.char.xp)+' / '+brief(this.char.maxXp)],
+            ['기본 공격력',number(s.base)],['물리 피해 증가',s.incDmg.toFixed(1)+'%'],
+            ['치명타 확률',s.critChance.toFixed(1)+'%'],['치명타 피해',s.critMulti.toFixed(1)+'%'],
+            ['중독 피해',s.poisonDmg.toFixed(1)+'%'],['해골 궁수',s.summonSkeleton+'명'],
+            ['누적 데미지',number(this.damage)],['최고 콤보',number(this.best)],['센드백 처치',number(this.kills)],['보스 처치',number(this.bossWins)]
+        ];
+        this.open('능력치와 기록',lines.map(([label,value])=>`<div class="split">${label}<em>${value}</em></div>`).join('')+
+            '<p>평타는 기본 공격력에 10~20을 더한 뒤 물리 피해와 치명타 배율을 적용합니다. 5타 예상치는 피버와 특수 효과를 제외한 평균입니다.</p>');
+    }
+
+    shop() {
+        const cost=this.sandbagLevel*100, trainingCost=30*(this.training+1);
+        this.open('상점',`<div class="split">보유 골드 <em>${number(this.gold)} G</em></div>
+            <p>주먹 강화 Lv.${this.training} · 기본 공격력 +${this.training*3}</p>
+            <button class="gold" id="train">공격력 +3 강화 · ${number(trainingCost)} G</button>
+            <p>Lv.${this.sandbagLevel} 랜덤 장비 · 개당 ${number(cost)} G</p>
+            <div class="buttons"><button id="weapon">검 구매</button><button id="ring">반지 구매</button></div>
+            <p>장비를 팔거나 골드 모드를 켜면 골드를 더 빨리 모을 수 있습니다.</p>`);
+        for(const type of ['train','weapon','ring']){
+            $(type).onclick=()=>{
+                const train=type==='train', price=train?trainingCost:cost;
+                if(this.gold<price) return this.toast(number(price-this.gold)+' G 부족');
+                if(!train && this.inventory.length===capacity) return this.toast('인벤토리가 가득 찼습니다');
+                this.gold-=price;
+                if(train) this.training++;
+                else this.inventory.push(AffixSystem.rollItem(type,this.sandbagLevel));
+                playSound('coin');
+                this.refresh();
+                this.shop();
+                this.toast(train?'강화 성공!':this.inventory.at(-1).name+' 획득!');
+            };
+        }
+    }
+
+    help() {
+        this.open('센드백 펀쳐 v2.0',`<p><em>펀치와 피버</em><br>링을 탭하거나 스페이스바를 누르세요. 1.3초 안에 이어 치면 콤보가 늘어나고 10콤보마다 5 G를 받습니다. 직접 20번 치면 7초 동안 펀치 피해가 3배가 됩니다.</p>
+            <p><em>성장과 보상</em><br>센드백을 쓰러뜨려 경험치와 골드를 모으세요. 레벨이 오르면 기본 공격력이 1 증가합니다. 자동 진행을 켜면 처치할 때마다 다음 레벨로 넘어갑니다.</p>
+            <p><em>장비</em><br>장비를 눌러 옵션을 보고 장착하거나 원하는 칸으로 끌어 놓으세요. 골드 모드(G)에서는 장비 대신 추가 골드를 받습니다.</p>
+            <p><em>저장</em><br>진행 상황은 이 브라우저에 자동 저장됩니다. 설정에서 별도로 수동 저장할 수 있습니다.</p>`);
+    }
+
+    settings() {
+        this.open('설정',`<label>배경 음악<input type="checkbox" id="music" ${this.audio.music?'checked':''}></label>
+            <label>효과음<input type="checkbox" id="effects-toggle" ${this.audio.effects?'checked':''}></label>
+            <div class="buttons"><button id="save">수동 저장</button><button id="load">불러오기</button></div>
+            <div class="buttons"><button id="help">게임 방법</button><button id="notes">패치 노트</button></div>
+            <p>제작자 민대식 · <a href="https://open.kakao.com/o/gpLMSS6h" target="_blank" rel="noopener">버그 제보</a></p>`);
+        $('help').onclick=()=>this.help();
+        $('notes').onclick=()=>this.open('패치 노트 · v2.0',`
+            <p><em>옥상 링 개장</em><br>도시의 노을을 배경으로 양손 글러브가 번갈아 타격합니다. 악마 보스와 3000레벨 이상 황금 센드백도 새 모습으로 등장합니다.</p>
+            <p><em>콤보와 피버</em><br>10콤보마다 5 G를 획득하고, 직접 20번 펀치하면 7초 동안 펀치 피해가 3배가 됩니다.</p>
+            <p><em>장비와 성장</em><br>전리품 모두 줍기, 장비 판매, 상점의 주먹 강화, 자동 진행을 추가했습니다. 센드백 이름을 누르면 원하는 레벨로 이동할 수 있습니다.</p>
+            <p><em>이어 하기</em><br>기존 저장본을 유지하면서 자동 저장과 수동 저장을 분리했습니다.</p>
+            <p>민대식 · <a href="mailto:ddokddogi@gmail.com">아이템 아이디어 보내기</a></p>`);
+        $('save').onclick=()=>this.toast(this.save(storage.manual)?'수동 저장 완료':'저장 공간을 확인하세요');
+        $('load').onclick=()=>{
+            const ok=this.restore(storage.manual)||this.restore(storage.legacy);
+            if(ok) $('modal').close();
+            this.toast(ok?'저장 기록을 불러왔습니다':'불러올 수 있는 수동 기록이 없습니다');
+        };
+        for(const [id,key] of [['music','music'],['effects-toggle','effects']]){
+            $(id).onchange=e=>{
+                this.audio[key]=e.target.checked;
+                if(e.target.checked) this.audio.muted=false;
+                this.applyAudio();this.changed();
+            };
+        }
+    }
+
+    changed() {
+        if(this.saveTimer) return;
+        this.saveTimer=setTimeout(()=>{
+            this.saveTimer=null;
+            if(!this.save(storage.auto) && !this.warned){
+                this.warned=true;this.toast('자동 저장 불가 · 저장 공간을 확인하세요');
+            }
+        },500);
+    }
+
+    save(key) {
+        const fields=['char','gold','training','damage','kills','best','bossWins','heat','sandbagLevel','sandbagHp','returnLevel',
+            'auto','goldMode','audio','filters','inventory','equipment','drops'];
+        try{
+            const data=Object.fromEntries(fields.map(k=>[k,this[k]]));
+            localStorage.setItem(key,JSON.stringify(data));
+            return true;
+        }catch{return false}
+    }
+
+    restore(key) {
+        try{
+            const data=JSON.parse(localStorage.getItem(key));
+            if(!data?.char || !data.equipment || !Array.isArray(data.inventory)) return false;
+            const hydrate=item=>item?Object.assign(new Item(item.type),item):null;
+            const gear=emptyGear();
+            for(const k of Object.keys(gear)) gear[k]=hydrate(data.equipment[k]);
+            const inventory=data.inventory.map(hydrate),drops=(data.drops||[]).map(hydrate);
+            this.equipment=gear;
+            this.inventory=inventory;this.drops=drops;
+            this.char=data.char;
+            for(const k of ['gold','training','kills','damage','best','bossWins']) this[k]=data[k]??0;
+            this.auto=!!data.auto;this.goldMode=!!data.goldMode;
+            this.audio=data.audio||{music:false,effects:true,muted:false};
+            this.filters=key===storage.legacy ? [...(data.filters||[]).filter(f=>f.v).map(f=>f.k),'unique'] : data.filters;
+            if(!data.filters) this.filters=Object.keys(ranks);
+            this.setLevel(data.sandbagLevel||1);
+            this.returnLevel=data.returnLevel||1;
+            if(data.sandbagHp>0) this.sandbagHp=Math.min(data.sandbagHp,this.sandbagMaxHp);
+            this.heat=data.heat||0;
+            this.combo=this.lastHit=this.feverEnd=0;
+            this.meter(performance.now());
+            this.summonCharge=this.poisonCharge=this.drillCharge=0;
+            $('hint').style.opacity=1;
+            $('bonus').textContent='';
+            this.sale(false);
+            this.updateHp();
+            this.applyAudio();
+            this.refresh();
+            return true;
+        }catch{return false}
     }
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-    log('DOM Loaded. Creating Game...');
-    try { new Game(); } catch (e) { log('Game Init Failed: ' + e.message); }
-});
-log('Script EOF Reached');
+new Game();
