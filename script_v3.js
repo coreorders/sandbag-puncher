@@ -268,7 +268,11 @@ class Game {
         this.applyAudio();
         this.lastTick=this.now();
         setInterval(()=>this.tick(),50);
-        $('modal').addEventListener('close',()=>this.pauseClock());
+        $('modal').addEventListener('close',()=>{
+            this.pauseClock();
+            // The browser otherwise returns Space to the opener (e.g. Leave Boss).
+            if(!$('modal').open) $('sandbag-container').focus({preventScroll:true});
+        });
         addEventListener('pagehide',()=>this.save(storage.auto));
         document.addEventListener('visibilitychange',()=>{
             if(document.hidden) this.save(storage.auto);
